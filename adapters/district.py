@@ -1,7 +1,8 @@
 """Guest showtime adapter enabled only with provider-approved scheduling settings."""
 
 import re
-from dataclasses import replace
+from collections.abc import Callable
+from dataclasses import dataclass, replace
 from datetime import datetime, time
 from decimal import Decimal, InvalidOperation
 
@@ -9,12 +10,14 @@ import requests
 
 from config import DistrictAccess, DistrictWatch, Preferences
 from district_lookup import (
+    SEAT_MAP_OPERATION,
     DistrictClient,
     DistrictError,
     local_start,
     location,
     obj,
     rows,
+    title_key,
 )
 from exceptions import FailureKind, SiteError
 from models import Availability, Listing, Movie, Price, ShowTime, Venue
@@ -40,11 +43,21 @@ def upper_price(value: object) -> Price | None:
         return None
 
 
+MAX_SEAT_CHECKS = 4
+
+
+@dataclass(frozen=True)
+class DistrictScreening:
+    show: ShowTime
+    cinema_id: str | None
+    session_id: str
+
+
 def district_listing(
     response: dict[str, object],
     access: DistrictAccess,
     watch: DistrictWatch | None = None,
-) -> Listing:
+) -> list[DistrictScreening]:
     day = watch.day if watch else access.day
     movie_id = watch.movie_id if watch else access.movie_id
     if response.get("date") != day.isoformat():
@@ -58,6 +71,13 @@ def district_listing(
         identifiers = set()
         for cinema in rows(response.get("cinemas")):
             venue = label(cinema.get("name"))
+            raw_cinema_id = cinema.get("id")
+            cinema_id = (
+                raw_cinema_id
+                if isinstance(raw_cinema_id, str)
+                and re.fullmatch(r"[0-9]{1,20}", raw_cinema_id)
+                else None
+            )
             for entry in rows(cinema.get("sessions")):
                 if watch:
                     language = entry.get("language")
@@ -85,25 +105,76 @@ def district_listing(
                 if type(count) is not int or count < 0:
                     continue  # Unverified availability must not reset deduplication.
                 shows.append(
-                    ShowTime(
-                        id=f"{movie_id}:{show_id}" if watch else show_id,
-                        movie=Movie(title),
-                        venue=Venue(venue),
-                        format=label(entry.get("format")),
-                        starts=starts,
-                        availability=Availability.AVAILABLE
-                        if count
-                        else Availability.SOLD_OUT,
-                        price=upper_price(entry.get("max_price")),
-                        available_seats=count,
-                        click_url=watch.movie_link if watch else access.movie_link,
-                        language=watch.language if watch else None,
+                    DistrictScreening(
+                        ShowTime(
+                            id=f"{movie_id}:{show_id}" if watch else show_id,
+                            movie=Movie(title),
+                            venue=Venue(venue),
+                            format=label(entry.get("format")),
+                            starts=starts,
+                            availability=Availability.AVAILABLE
+                            if count
+                            else Availability.SOLD_OUT,
+                            price=upper_price(entry.get("max_price")),
+                            available_seats=count,
+                            click_url=watch.movie_link if watch else access.movie_link,
+                            language=watch.language if watch else None,
+                        ),
+                        cinema_id,
+                        show_id,
                     )
                 )
-        # One response does not establish that all languages or venues were listed.
-        return Listing(tuple(shows), complete=False)
+        return shows
     except (DistrictError, ValueError) as exc:
         raise SiteError(FailureKind.MARKUP) from exc
+
+
+def check_seat_map(
+    client: DistrictClient, candidate: DistrictScreening, group_size: int
+) -> ShowTime | None:
+    if candidate.cinema_id is None:
+        return None
+    show = candidate.show
+    try:
+        result = client.read(
+            SEAT_MAP_OPERATION,
+            cinema_id=candidate.cinema_id,
+            session_id=candidate.session_id,
+        )
+    except DistrictError as exc:
+        if exc.booking_closed:
+            return replace(
+                show, availability=Availability.NOT_BOOKABLE, available_seats=0
+            )
+        raise
+
+    metadata = result.get("show")
+    if not isinstance(metadata, dict) or (
+        local_start(metadata.get("show_date_time")) != show.starts
+        or title_key(metadata.get("movie")) != title_key(show.movie.title)
+        or title_key(metadata.get("cinema")) != title_key(show.venue.name)
+        or title_key(metadata.get("format")) != title_key(show.format)
+        or (
+            show.language
+            and title_key(metadata.get("language")) != title_key(show.language)
+        )
+    ):
+        return None
+    count, maximum = result.get("available_seats"), result.get("max_tickets")
+    if (
+        type(count) is not int
+        or not 0 <= count <= 100_000
+        or type(maximum) is not int
+        or maximum < 1
+    ):
+        return None
+    return replace(
+        show,
+        availability=Availability.AVAILABLE
+        if count and maximum >= group_size
+        else Availability.NOT_BOOKABLE,
+        available_seats=count,
+    )
 
 
 class DistrictAdapter:
@@ -113,7 +184,11 @@ class DistrictAdapter:
         self.geo: dict[str, object] | None = None
 
     def poll(
-        self, now: datetime, attempts: int, preferences: Preferences
+        self,
+        now: datetime,
+        attempts: int,
+        preferences: Preferences,
+        rank: Callable[[tuple[ShowTime, ...], Preferences, datetime], list[ShowTime]],
     ) -> tuple[Listing, Preferences]:
         today = now.astimezone(self.access.timezone).date()
         watches: list[DistrictWatch | None] = [None] if today <= self.access.day else []
@@ -133,9 +208,17 @@ class DistrictAdapter:
                 start=time.min,
                 end=time.max,
             )
-        return self.listing(watch), preferences
+        scope_attempt = attempts // len(watches)
+        return self.listing(watch, now, scope_attempt, preferences, rank), preferences
 
-    def listing(self, watch: DistrictWatch | None) -> Listing:
+    def listing(
+        self,
+        watch: DistrictWatch | None,
+        now: datetime,
+        scope_attempt: int,
+        preferences: Preferences,
+        rank: Callable[[tuple[ShowTime, ...], Preferences, datetime], list[ShowTime]],
+    ) -> Listing:
         with requests.Session() as session:
             session.trust_env = False
             client = DistrictClient(session)
@@ -161,7 +244,24 @@ class DistrictAdapter:
                     **self.geo,
                     **filters,
                 )
-                return district_listing(response, self.access, watch)
+                screenings = district_listing(response, self.access, watch)
+                ranked = rank(tuple(item.show for item in screenings), preferences, now)
+                candidates = {show.id for show in ranked}
+                verified = [
+                    item.show for item in screenings if item.show.id not in candidates
+                ]
+                if ranked:
+                    lookups = {item.show.id: item for item in screenings}
+                    offset = (scope_attempt * MAX_SEAT_CHECKS) % len(ranked)
+                    batch = (ranked[offset:] + ranked[:offset])[:MAX_SEAT_CHECKS]
+                    for show in batch:
+                        checked = check_seat_map(
+                            client, lookups[show.id], preferences.count
+                        )
+                        if checked is not None:
+                            verified.append(checked)
+                # Unchecked and unreturned shows are unknown, not closed.
+                return Listing(tuple(verified), complete=False)
             except DistrictError as exc:
                 revoke = exc.status not in {401, 403, 429}
                 kind = {

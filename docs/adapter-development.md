@@ -1,10 +1,9 @@
 # Provider adapter development
 
 BookMyShow remains disabled for background monitoring. District has an
-on-demand guest lookup and a scheduled adapter that requires approved access. The approved plan identified catalogue
-routes, but supplied no confirmed permission for unattended access, verified
-show-level markup, or checkout evidence. Replicate the reference adapter
-contract for each provider only after this evidence is available.
+on-demand guest lookup and a scheduled adapter that requires approved access.
+Before adding a provider, verify the access route and how it reports whether
+booking is open for a specific screening.
 
 1. Record the permitted discovery and listing route, authenticated restrictions,
    request cadence and scope. Review provider terms and the route policy.
@@ -28,9 +27,15 @@ browser storage, or payment information. [Fixture policy](../tests/fixtures/READ
 
 ## Provider access findings
 
-- [BookMyShow’s terms](https://in.bookmyshow.com/terms-and-conditions) discuss
-  written permission for scraping. We have no permission or documented public
-  showtime API for this monitor. Keep the adapter disabled.
+- BookMyShow publishes Chennai pages for [Avengers: Doomsday](https://in.bookmyshow.com/movies/chennai/avengers-doomsday/ET00439706)
+  and [Dune: Part Three showtimes](https://in.bookmyshow.com/movies/chennai/dune-part-three-chennai/buytickets/et00491771).
+  Use those links to check dates and showtimes by hand. A movie-level booking
+  button does not confirm that a specific screening is open.
+- A one-time request to the movie-shows sitemap listed in [BookMyShow’s robots file](https://in.bookmyshow.com/robots.txt)
+  returned HTTP 403. The [third-party integration help page](https://support.bookmyshow.com/support/solutions/4000007978)
+  gave no public showtime API. [BookMyShow’s terms](https://in.bookmyshow.com/terms-and-conditions)
+  discuss written permission for scraping. Keep scheduled checks disabled
+  until a supported route and its access terms are known.
 - [District’s developer site](https://studio.district.in/mcp/) documents
   showtimes, prices, and remaining seats in its personal-use connector.
   It lists supported clients and provides a contact for new integrations.
@@ -57,8 +62,8 @@ The inquiry is a draft. No provider has been contacted.
 interface. It looks up the exact city and movie and returns one showtimes
 response. If name search misses an exact title, it checks District's movie
 feed once for that title. An explicit `--movie-id` skips name resolution.
-The tool allowlist includes only location lookup, movie discovery, and
-showtimes. A guest access token is held in memory and revoked on exit.
+This command uses only location lookup, movie discovery, and showtimes. A
+guest access token is held in memory and revoked on exit.
 A rejected or rate-limited lookup stops without retrying.
 
 Run from the repository with `.venv/bin/python district_lookup.py --movie
@@ -90,8 +95,10 @@ confirm its request and response format before using it.
   `DISTRICT_APPROVED_MIN_INTERVAL_SECONDS` to the approved interval between
   lookup cycles. The monitor never registers a new client for a scheduled
   check. A cycle obtains a guest token, initializes MCP, reads a single
-  movie/date, and revokes the token. It also resolves the city on the first
-  cycle. It honors the larger of the configured limits and a server
+  movie/date, checks the seat maps for up to four matching listings, and
+  revokes the token. The check rotates through matching listings if there
+  are more than four. It also resolves the city on the first cycle. It
+  honors the larger of the configured limits and a server
   `Retry-After` deadline, including after a restart.
 - Set `DISTRICT_MOVIE_ID`, one India date in `SHOW_DATE_FILTERS` as
   `YYYY-MM-DD`, and optionally `DISTRICT_CITY` (defaults to Chennai). Use
@@ -103,12 +110,14 @@ confirm its request and response format before using it.
   token. Run `--check-config`. Run `--once` for a read-only check before
   starting the service. That check also respects the polling interval.
 
-If the connector returns a different date, reports a malformed listing, or
-does not provide availability, the monitor does not queue a ticket alert
-from that result. Missing shows are not treated as sold out. A confirmed
-drop below your seat count or sellout ends eligibility. If it later meets
-your criteria, it may alert again subject to the normal cooldown. Health and
-access alerts remain distinct from ticket alerts.
+District can report seats for a screening whose booking window is closed.
+The monitor confirms the exact screening through District's read-only seat
+map and uses its seat count and ticket limit for the alert. A closed window,
+a mismatch, or a missing confirmation cannot produce a ticket alert. A
+confirmed closure or drop below your seat count ends eligibility. If the
+show opens later and meets your filters, it may alert subject to the cooldown.
+The seat-map check does not select, hold, or reserve seats. Its count does
+not establish that seats are together. Health alerts use a separate path.
 
 ### Links in District alerts
 

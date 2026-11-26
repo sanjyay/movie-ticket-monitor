@@ -91,3 +91,61 @@ def test_upgrade_v2_preserves_queued_events(settings):
     assert event is not None
     assert event.title == "old"
     assert event.click_url is None
+
+
+def test_upgrade_v3_expires_unconfirmed_district_ticket_alerts(settings):
+    with sqlite3.connect(settings.database) as old:
+        old.executescript(
+            SCHEMA
+            + MIGRATE_V2
+            + "ALTER TABLE events ADD COLUMN click_url TEXT; PRAGMA user_version=3;"
+        )
+        old.execute("INSERT INTO observations VALUES ('district','show',1000,1,1,3,3)")
+        old.executemany(
+            "INSERT INTO events(provider,show_id,title,message,created,due,expires,result) VALUES (?,?,?,?,1,2,1000,?)",
+            [
+                (
+                    "district",
+                    "show",
+                    "Movie Tickets Available",
+                    "legacy District alert",
+                    "pending",
+                ),
+                (
+                    "district",
+                    "older",
+                    "Movie Tickets Available",
+                    "already delivered",
+                    "delivered",
+                ),
+                (
+                    "reference",
+                    "ref",
+                    "Movie Tickets Available",
+                    "reference alert",
+                    "pending",
+                ),
+                ("district", None, "Monitoring degraded", "system alert", "pending"),
+            ],
+        )
+    settings.database.chmod(0o600)
+    store = StateStore.open(settings.database)
+    assert store.snapshot()["notifications"] == {
+        "delivered": 1,
+        "expired": 1,
+        "pending": 2,
+    }
+    assert (
+        store.success(
+            "district",
+            10,
+            20,
+            [Observation("show", 1000, True, "confirmed")],
+            False,
+            300,
+            0,
+            False,
+            5,
+        )
+        == 1
+    )

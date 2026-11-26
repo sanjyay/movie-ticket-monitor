@@ -42,3 +42,9 @@
 - District notifications carry a validated public movie page and the confirmed
   date. The outbox keeps the URL with its original show, even across a restart
   or a configuration change. Session, checkout and payment URLs are excluded.
+
+- District listing counts are used to find candidates. The read-only seat map
+  confirms that booking is open for the exact screening and that enough seats
+  can be booked. The monitor checks up to four candidates per lookup cycle.
+  SQLite schema v4 expires pending District ticket alerts from earlier
+  releases so they need fresh confirmation before delivery.

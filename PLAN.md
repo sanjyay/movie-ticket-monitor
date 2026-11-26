@@ -63,3 +63,9 @@ existing retry, SQLite, and ntfy pipeline without opening a browser.
 District alerts can open a configured public movie page, with the verified
 date and exact cinema/time in the message. Use this fallback unless District
 provides a stable public URL for an individual screening.
+
+Before a District ticket alert, confirm that the exact screening has an
+open booking window and meets the seat count using the read-only seat map.
+Limit these checks per cycle and rotate through matching shows. For
+BookMyShow, record official showtime links and verify a supported automated
+source before enabling the adapter.

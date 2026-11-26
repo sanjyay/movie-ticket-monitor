@@ -8,6 +8,7 @@ class Availability(StrEnum):
     AVAILABLE = "available"
     SOLD_OUT = "sold_out"
     PRESALE = "presale"
+    NOT_BOOKABLE = "not_bookable"
 
 
 class MonitorState(StrEnum):

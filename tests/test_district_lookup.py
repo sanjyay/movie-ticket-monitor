@@ -1,5 +1,5 @@
 import json
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 import pytest
 import requests
@@ -208,3 +208,32 @@ def test_rejects_invalid_filter_time(value):
 
     with pytest.raises(ArgumentTypeError, match="00:00 to 23:59"):
         parse_after(value)
+
+
+def test_identifies_explicit_closed_booking_from_connector_error():
+    from district_lookup import SEAT_MAP_OPERATION
+
+    client = DistrictClient(Mock(spec=requests.Session))
+    with (
+        patch.object(
+            client,
+            "rpc",
+            return_value=(
+                {
+                    "isError": True,
+                    "content": [
+                        {
+                            "type": "text",
+                            "text": 'operation "consumer.movie_select_seat" failed with HTTP 412: '
+                            "The booking window for this show has closed (SHOW_CLOSED_ERR)",
+                        }
+                    ],
+                },
+                {},
+            ),
+        ),
+        pytest.raises(DistrictError) as failure,
+    ):
+        client.read(SEAT_MAP_OPERATION, cinema_id="1020778", session_id="93251")
+    assert failure.value.booking_closed
+    assert failure.value.status == 412

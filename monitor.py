@@ -155,7 +155,7 @@ class Monitor:
             preferences = settings.preferences
             if isinstance(adapter, DistrictAdapter):
                 listing, preferences = adapter.poll(
-                    self.clock(), previous.attempts, preferences
+                    self.clock(), previous.attempts, preferences, rank_shows
                 )
             else:
                 page = self.browser.page(name)

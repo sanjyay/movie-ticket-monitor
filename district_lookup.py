@@ -15,11 +15,13 @@ BASE = "https://mcp-server.district.in/v2"
 RESOURCE = f"{BASE}/mcp"
 GUEST = "urn:district:params:oauth:grant-type:guest"
 PROTOCOL = "2025-11-25"
+SEAT_MAP_OPERATION = "consumer.movie_select_seat"
 READS = {
     "consumer.location_search",
     "consumer.search",
     "consumer.discovery",
     "consumer.movie_showtimes",
+    SEAT_MAP_OPERATION,
 }
 MAX_RESPONSE = 2 * 1024 * 1024
 
@@ -28,11 +30,17 @@ class DistrictError(Exception):
     """A lookup failed or the connector returned an unexpected response."""
 
     def __init__(
-        self, message: str, *, status: int | None = None, retry_after: str | None = None
+        self,
+        message: str,
+        *,
+        status: int | None = None,
+        retry_after: str | None = None,
+        booking_closed: bool = False,
     ):
         super().__init__(message)
         self.status = status
         self.retry_after = retry_after
+        self.booking_closed = booking_closed
 
 
 def obj(value: object) -> dict[str, object]:
@@ -221,8 +229,33 @@ class DistrictClient:
             name == "execute" and arguments.get("operation") not in READS
         ):
             raise DistrictError("Only approved District read operations may be called.")
-        response, _ = self.rpc("tools/call", {"name": name, "arguments": arguments})
+        response, headers = self.rpc(
+            "tools/call", {"name": name, "arguments": arguments}
+        )
         if response.get("isError"):
+            # The connector wraps some upstream HTTP statuses in a tool error.
+            # Never log its raw content, which can contain reservation metadata.
+            for part in rows(response.get("content")):
+                raw = part.get("text")
+                if not isinstance(raw, str):
+                    continue
+                if match := re.match(
+                    r'^operation "[a-z0-9_.]+" failed with HTTP ([0-9]{3}):', raw
+                ):
+                    status = int(match[1])
+                    closed = (
+                        arguments.get("operation") == SEAT_MAP_OPERATION
+                        and status == 412
+                        and raw.rstrip().endswith("(SHOW_CLOSED_ERR)")
+                    )
+                    raise DistrictError(
+                        "District says the booking window is closed."
+                        if closed
+                        else "District could not complete the guest lookup.",
+                        status=status,
+                        retry_after=headers.get("retry-after"),
+                        booking_closed=closed,
+                    )
             raise DistrictError("District could not complete the guest lookup.")
         if isinstance(response.get("structuredContent"), dict):
             return obj(response["structuredContent"])

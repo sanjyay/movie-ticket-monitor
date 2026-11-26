@@ -8,7 +8,7 @@ from typing import Self
 
 from models import MonitorState, NotificationEvent
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS providers(
@@ -67,6 +67,18 @@ END;
 """
 
 
+MIGRATE_V4 = """
+UPDATE observations SET eligible=0,last_alert=NULL WHERE provider='district'
+AND EXISTS (
+    SELECT 1 FROM events WHERE events.provider='district'
+    AND events.show_id=observations.show_id AND events.title='Movie Tickets Available'
+    AND events.result='pending'
+);
+UPDATE events SET result='expired' WHERE provider='district'
+AND title='Movie Tickets Available' AND result='pending';
+"""
+
+
 def migrate(db: sqlite3.Connection) -> None:
     # Serialize version inspection with the migration, including concurrent CLI readers.
     db.execute("BEGIN IMMEDIATE")
@@ -80,6 +92,8 @@ def migrate(db: sqlite3.Connection) -> None:
         statements.append(MIGRATE_V2)
     if version < 3:
         statements.append("ALTER TABLE events ADD COLUMN click_url TEXT;")
+    if version < 4:
+        statements.append(MIGRATE_V4)
     for migration in statements:
         statement = ""
         for line in migration.splitlines():

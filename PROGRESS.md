@@ -233,3 +233,25 @@ alerts and one Avengers alert. ntfy accepted all four with HTTP 200 and
 stored links to the correct District listings. The next poll for each movie
 found unchanged results and queued zero repeat alerts. No service restart
 or reboot was performed during this live validation.
+
+### Confirming that District booking is open
+
+Reproduced an incorrect alert for the English Avengers screening at INOX The
+Marina Mall OMR on December 17 at 4:50 PM IST. The listing reported 462 seats.
+District's read-only seat-map operation returned HTTP 412 with
+`SHOW_CLOSED_ERR`. The same operation returned a usable seat map for a Dune
+screening. Both movie listings carried the same `pre_booking` status, so
+the monitor now confirms the individual screening before queuing an alert.
+The SQLite migration expires unconfirmed pending District ticket alerts.
+
+Changed the District adapter and connector, monitor, show model, SQLite
+migration, and their tests. All 70 tests passed in local Xvfb with fixture
+pages and mocked services. Ruff lint and format checks and mypy passed.
+Ubuntu still needs the release installed, followed by checks of service
+health, migration, and live poll results with the existing two-film setup.
+
+BookMyShow's Chennai movie and showtime links are documented in
+[the adapter guide](docs/adapter-development.md). Its movie-shows sitemap
+returned HTTP 403, and its public integration help did not provide a showtime
+API. A supported route for background checks is still needed before enabling
+BookMyShow notifications.
