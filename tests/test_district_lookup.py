@@ -153,3 +153,38 @@ def test_local_date_time_and_midnight():
     assert "Dune | Chennai | 16-12-2026" in report
     assert "7:25 PM IST" in report
     assert "17-12-2026, 12:30 AM IST" in report
+
+
+def test_combines_format_time_and_seat_filters():
+    from datetime import time
+
+    shows = [
+        ("18:55", "IMAX 2D", 10),
+        ("19:00", "IMAX 2D", 2),
+        ("19:10", "2D", 10),
+        ("19:20", "IMAX 2D", 1),
+        ("19:30", "IMAX 2D", None),
+    ]
+    result = {
+        "movie": {"name": "Dune"},
+        "date": "2026-12-16",
+        "cinemas": [
+            {
+                "name": "Test Cinema",
+                "sessions": [
+                    {
+                        "start_time": f"2026-12-16T{clock}:00+05:30",
+                        "format": kind,
+                        "available_seats": count,
+                    }
+                    for clock, kind, count in shows
+                ],
+            }
+        ],
+    }
+    report = format_results(
+        result, "Chennai", screen_format="imax", after=time(19), min_seats=2
+    )
+    assert "7:00 PM IST" in report
+    assert report.count("PM IST") == 1
+    assert "No showtimes match" in format_results(result, "Chennai", min_seats=11)

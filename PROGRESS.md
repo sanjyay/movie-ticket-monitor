@@ -162,3 +162,6 @@ inactive and disabled.
 The District CLI now accepts `DD-MM-YYYY` and ISO dates and prints showtimes
 in 12-hour India time. Shows crossing midnight include their actual date.
 The three District tests, Ruff, and mypy passed.
+
+The District CLI now combines screen format, earliest IST start, and minimum
+reported seat filters. The four District tests, Ruff, and mypy passed.

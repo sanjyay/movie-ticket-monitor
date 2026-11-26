@@ -5,7 +5,7 @@ import json
 import math
 import re
 import sys
-from datetime import date, datetime
+from datetime import date, datetime, time
 from typing import cast
 from zoneinfo import ZoneInfo
 
@@ -320,21 +320,36 @@ def parse_date(value: str) -> date:
             raise argparse.ArgumentTypeError("use DD-MM-YYYY or YYYY-MM-DD") from None
 
 
-def show_clock(value: object, day: date | None) -> str:
+def local_start(value: object) -> datetime | None:
     if not isinstance(value, str):
-        return "Time unknown"
+        return None
     try:
         stamp = datetime.fromisoformat(value)
     except ValueError:
+        return None
+    return (
+        stamp.astimezone(ZoneInfo("Asia/Kolkata"))
+        if stamp.utcoffset() is not None
+        else None
+    )
+
+
+def show_clock(value: object, day: date | None) -> str:
+    local = local_start(value)
+    if local is None:
         return "Time unknown"
-    if stamp.utcoffset() is None:
-        return "Time unknown"
-    local = stamp.astimezone(ZoneInfo("Asia/Kolkata"))
     clock = local.strftime("%I:%M %p IST").lstrip("0")
     return clock if local.date() == day else f"{local:%d-%m-%Y}, {clock}"
 
 
-def format_results(result: dict[str, object], city: str) -> str:
+def format_results(
+    result: dict[str, object],
+    city: str,
+    *,
+    screen_format: str | None = None,
+    after: time | None = None,
+    min_seats: int | None = None,
+) -> str:
     movie = obj(result.get("movie"))
     cinemas = rows(result.get("cinemas"))
     try:
@@ -344,8 +359,32 @@ def format_results(result: dict[str, object], city: str) -> str:
     heading_date = day.strftime("%d-%m-%Y") if day else "Date unknown"
     lines = [f"{display(movie.get('name'))} | {city} | {heading_date}"]
     for cinema in cinemas:
-        lines.append(f"\n{display(cinema.get('name'))}")
+        matching = []
         for show in rows(cinema.get("sessions")):
+            if screen_format and title_key(screen_format) not in title_key(
+                show.get("format") or ""
+            ):
+                continue
+            if after is not None:
+                start = local_start(show.get("start_time"))
+                if start is None or (start.date(), start.time()) < (
+                    day or start.date(),
+                    after,
+                ):
+                    continue
+            if min_seats is not None:
+                available = show.get("available_seats")
+                if (
+                    show.get("sold_out") is True
+                    or type(available) is not int
+                    or available < min_seats
+                ):
+                    continue
+            matching.append(show)
+        if not matching:
+            continue
+        lines.append(f"\n{display(cinema.get('name'))}")
+        for show in matching:
             seats = number(show.get("available_seats"))
             availability = (
                 "Sold out"
@@ -362,7 +401,11 @@ def format_results(result: dict[str, object], city: str) -> str:
                 f"  {show_clock(show.get('start_time'), day)} | {display(show.get('language'))} "
                 f"{display(show.get('format'))} | {price} | {availability}"
             )
-    if not cinemas:
+    if len(lines) == 1 and (
+        screen_format or after is not None or min_seats is not None
+    ):
+        lines.append("No showtimes match your filters.")
+    elif len(lines) == 1:
         lines.append(
             "No showtimes returned. Check the District app for other dates or languages."
         )
@@ -384,7 +427,24 @@ def main() -> int:
         type=parse_date,
         help="Show date in India, DD-MM-YYYY (YYYY-MM-DD also accepted)",
     )
+    parser.add_argument(
+        "--format",
+        dest="screen_format",
+        help="Match a screen format like IMAX or IMAX 2D",
+    )
+    parser.add_argument(
+        "--after",
+        type=time.fromisoformat,
+        help="Earliest start in IST, HH:MM (inclusive)",
+    )
+    parser.add_argument(
+        "--min-seats", type=int, help="Minimum number of reported seats left"
+    )
     args = parser.parse_args()
+    if args.min_seats is not None and args.min_seats < 1:
+        parser.error("--min-seats must be at least 1")
+    if args.after is not None and args.after.tzinfo is not None:
+        parser.error("--after must be a local time such as 19:00")
     city = args.city.strip()
     if not city.isprintable() or not 3 <= len(city) <= 100:
         parser.error("--city must be a city name")
@@ -406,7 +466,15 @@ def main() -> int:
                 args.movie_id,
                 args.date.isoformat() if args.date else None,
             )
-            print(format_results(result, city))
+            print(
+                format_results(
+                    result,
+                    city,
+                    screen_format=args.screen_format,
+                    after=args.after,
+                    min_seats=args.min_seats,
+                )
+            )
             return 0
         except DistrictError as exc:
             print(exc, file=sys.stderr)

@@ -71,3 +71,7 @@ cd /home/phantom/Projects/movie-ticket-monitor
 District's connector documents on-demand personal use. This command is
 separate from the daemon, scheduler, and notification path. It does not
 select seats or request holds, payment, or OTPs.
+
+Filter a one-time lookup with `--format IMAX --after 19:00 --min-seats 2`.
+The time is inclusive in IST. Seat counts describe total availability,
+and District's showtime response does not establish whether seats are together.
