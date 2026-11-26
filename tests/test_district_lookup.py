@@ -1,0 +1,130 @@
+import json
+from unittest.mock import Mock
+
+import pytest
+import requests
+
+from district_lookup import DistrictClient, DistrictError, format_results, showtimes
+
+
+def test_guest_lookup_remains_read_only():
+    session = Mock(spec=requests.Session)
+    operations = []
+
+    def post(url, *, json=None, data=None, headers=None, **options):
+        assert options["allow_redirects"] is False
+        path = url.rsplit("/", 1)[-1]
+        if path == "register":
+            assert headers is None
+            return response({"client_id": "guest-client"})
+        if path == "token":
+            assert data["client_id"] == "guest-client"
+            return response({"access_token": "guest-test-token"})
+        if path == "revoke":
+            assert data["token"] == "guest-test-token"
+            operations.append("revoke")
+            return response({})
+        assert headers["Authorization"] == "Bearer guest-test-token"
+        method = json["method"]
+        if method == "initialize":
+            return response(
+                {"id": json["id"], "result": {"protocolVersion": "2025-11-25"}},
+                event_stream=True,
+            )
+        assert headers["MCP-Protocol-Version"] == "2025-11-25"
+        if method == "notifications/initialized":
+            return response({})
+        assert method == "tools/call"
+        name = json["params"]["name"]
+        args = json["params"]["arguments"]
+        operation = args.get("operation", name)
+        operations.append(operation)
+        result = {
+            "search": {"results": []},
+            "consumer.location_search": {
+                "places": [
+                    {"name": "Cafe Chennai", "type": "poi", "lat": 28, "lng": 77},
+                    {"name": "Chennai", "type": "city", "lat": 13, "lng": 80},
+                ]
+            },
+            "consumer.search": {
+                "results": [{"type": "movie", "id": "9", "name": "Different Film"}]
+            },
+            "consumer.discovery": {
+                "rails": [{"items": [{"type": "movie", "id": "7", "name": "A Film"}]}]
+            },
+            "consumer.movie_showtimes": {
+                "movie": {"name": "A Film"},
+                "date": "2026-11-26",
+                "cinemas": [
+                    {
+                        "name": "Test Cinema",
+                        "sessions": [
+                            {"min_price": 100, "max_price": 125, "available_seats": 5},
+                            {"sold_out": True},
+                            {},
+                        ],
+                    }
+                ],
+            },
+        }[operation]
+        if operation == "consumer.movie_showtimes":
+            assert args["arguments"] == {
+                "lat": 13,
+                "lng": 80,
+                "movie_id": "7",
+                "date": "2026-11-26",
+            }
+        return response(
+            {"id": json["id"], "result": {"structuredContent": result}},
+            event_stream=True,
+        )
+
+    session.post.side_effect = post
+    client = DistrictClient(session)
+    client.start()
+    report = format_results(
+        showtimes(client, "Chennai", "A Film", None, "2026-11-26"), "Chennai"
+    )
+    with pytest.raises(DistrictError, match="Only approved"):
+        client.read("consumer.movie_set_seat")
+    with pytest.raises(DistrictError, match="Only approved"):
+        client.tool("pay", {})
+    client.close()
+    assert operations == [
+        "search",
+        "consumer.location_search",
+        "consumer.search",
+        "consumer.discovery",
+        "consumer.movie_showtimes",
+        "revoke",
+    ]
+    assert "INR 100–125 | 5 seats left" in report
+    assert "Sold out" in report
+    assert "Availability unknown" in report
+    assert "guest-test-token" not in report
+
+
+def response(payload, *, event_stream=False):
+    message = json.dumps(payload).encode()
+    reply = Mock()
+    reply.status_code = 200
+    reply.headers = {"Content-Type": "application/json"}
+    if event_stream:
+        message = b"event: message\ndata: " + message + b"\n\n"
+        reply.headers["Content-Type"] = "text/event-stream"
+    reply.iter_content.return_value = [message]
+    context = Mock()
+    context.__enter__ = Mock(return_value=reply)
+    context.__exit__ = Mock(return_value=False)
+    return context
+
+
+def test_rate_limit_stops_without_retry():
+    session = Mock(spec=requests.Session)
+    reply = response({})
+    reply.__enter__.return_value.status_code = 429
+    session.post.return_value = reply
+    with pytest.raises(DistrictError, match="rate-limited"):
+        DistrictClient(session).start()
+    assert session.post.call_count == 1

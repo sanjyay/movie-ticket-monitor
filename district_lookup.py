@@ -1,0 +1,389 @@
+"""Run one guest showtime lookup through District's documented connector."""
+
+import argparse
+import json
+import math
+import re
+import sys
+from datetime import date
+from typing import cast
+
+import requests
+
+BASE = "https://mcp-server.district.in/v2"
+RESOURCE = f"{BASE}/mcp"
+GUEST = "urn:district:params:oauth:grant-type:guest"
+PROTOCOL = "2025-11-25"
+READS = {
+    "consumer.location_search",
+    "consumer.search",
+    "consumer.discovery",
+    "consumer.movie_showtimes",
+}
+MAX_RESPONSE = 2 * 1024 * 1024
+
+
+class DistrictError(Exception):
+    """A lookup failed or the connector returned an unexpected response."""
+
+
+def obj(value: object) -> dict[str, object]:
+    if not isinstance(value, dict):
+        raise DistrictError("District returned an unexpected response.")
+    return cast(dict[str, object], value)
+
+
+def rows(value: object) -> list[dict[str, object]]:
+    if not isinstance(value, list):
+        raise DistrictError("District returned an unexpected list.")
+    return [obj(value) for value in value]
+
+
+def decode(body: bytes) -> dict[str, object]:
+    try:
+        return obj(json.loads(body))
+    except (ValueError, RecursionError) as exc:
+        raise DistrictError("District returned invalid JSON.") from exc
+
+
+def display(value: object) -> str:
+    if not isinstance(value, str):
+        return "Unknown"
+    return "".join(c for c in value if c.isprintable()).strip()[:180] or "Unknown"
+
+
+def title_key(value: object) -> str:
+    return "".join(c for c in display(value).casefold() if c.isalnum())
+
+
+class DistrictClient:
+    def __init__(self, session: requests.Session):
+        self.session = session
+        self.client_id = ""
+        self.token = ""
+        self.headers = {"Accept": "application/json, text/event-stream"}
+        self.next_id = 0
+
+    def post(
+        self,
+        path: str,
+        *,
+        payload: dict[str, object] | None = None,
+        fields: dict[str, str] | None = None,
+    ) -> tuple[bytes, dict[str, str]]:
+        try:
+            with self.session.post(
+                BASE + path,
+                json=payload,
+                data=fields,
+                headers=self.headers if path == "/mcp" else None,
+                timeout=(5, 15),
+                allow_redirects=False,
+                stream=True,
+            ) as response:
+                if not 200 <= response.status_code < 300:
+                    if response.status_code == 429:
+                        raise DistrictError(
+                            "District rate-limited the lookup. Try again later."
+                        )
+                    if response.status_code in {401, 403}:
+                        raise DistrictError("District rejected guest access.")
+                    raise DistrictError(
+                        f"District returned HTTP {response.status_code}."
+                    )
+                data = bytearray()
+                for chunk in response.iter_content(chunk_size=8192):
+                    data.extend(chunk)
+                    if len(data) > MAX_RESPONSE:
+                        raise DistrictError(
+                            "District response exceeded the lookup size limit."
+                        )
+                return bytes(data), {
+                    key.lower(): value for key, value in response.headers.items()
+                }
+        except requests.RequestException as exc:
+            raise DistrictError("Could not connect to District.") from exc
+
+    def rpc(
+        self, method: str, params: dict[str, object] | None = None
+    ) -> tuple[dict[str, object], dict[str, str]]:
+        request: dict[str, object] = {"jsonrpc": "2.0", "method": method}
+        if params is not None:
+            request["params"] = params
+        is_notification = method == "notifications/initialized"
+        self.next_id += 1
+        if not is_notification:
+            request["id"] = self.next_id
+        body, headers = self.post("/mcp", payload=request)
+        if is_notification:
+            return {}, headers
+        if headers.get("content-type", "").startswith("text/event-stream"):
+            messages = [
+                decode(
+                    b"\n".join(
+                        line[5:].lstrip(b" ")
+                        for line in event.splitlines()
+                        if line.startswith(b"data:")
+                    )
+                )
+                for event in body.replace(b"\r\n", b"\n").split(b"\n\n")
+                if any(line.startswith(b"data:") for line in event.splitlines())
+            ]
+        else:
+            messages = [decode(body)]
+        reply = next(
+            (value for value in messages if value.get("id") == self.next_id), None
+        )
+        if reply is None or "error" in reply:
+            raise DistrictError(
+                "District declined or did not answer the lookup request."
+            )
+        return obj(reply.get("result")), headers
+
+    def start(self) -> None:
+        body, _ = self.post(
+            "/register",
+            payload={
+                "client_name": "Movie Ticket Monitor",
+                "redirect_uris": ["http://127.0.0.1:8766/callback"],
+                "token_endpoint_auth_method": "none",
+                "grant_types": [GUEST],
+                "response_types": ["code"],
+            },
+        )
+        client_id = decode(body).get("client_id")
+        if not isinstance(client_id, str) or not client_id:
+            raise DistrictError("District did not register the guest client.")
+        self.client_id = client_id
+        body, _ = self.post(
+            "/token",
+            fields={
+                "grant_type": GUEST,
+                "client_id": self.client_id,
+                "resource": RESOURCE,
+                "scope": "district",
+            },
+        )
+        token = decode(body).get("access_token")
+        if not isinstance(token, str) or not re.fullmatch(r"[!-~]{1,8192}", token):
+            raise DistrictError("District did not issue a usable guest token.")
+        self.token = token
+        self.headers["Authorization"] = f"Bearer {token}"
+        result, headers = self.rpc(
+            "initialize",
+            {
+                "protocolVersion": PROTOCOL,
+                "capabilities": {},
+                "clientInfo": {"name": "movie-ticket-monitor", "version": "0.1"},
+            },
+        )
+        if result.get("protocolVersion") != PROTOCOL:
+            raise DistrictError("District selected an unsupported protocol version.")
+        self.headers["MCP-Protocol-Version"] = PROTOCOL
+        if session_id := headers.get("mcp-session-id"):
+            if not re.fullmatch(r"[!-~]{1,1024}", session_id):
+                raise DistrictError("District returned an invalid session identifier.")
+            self.headers["Mcp-Session-Id"] = session_id
+        self.rpc("notifications/initialized")
+
+    def close(self) -> None:
+        if self.token:
+            try:
+                self.post(
+                    "/revoke", fields={"token": self.token, "client_id": self.client_id}
+                )
+            except DistrictError:
+                print(
+                    "District guest token revocation could not be confirmed.",
+                    file=sys.stderr,
+                )
+            finally:
+                self.token = ""
+                self.headers.pop("Authorization", None)
+
+    def tool(self, name: str, arguments: dict[str, object]) -> dict[str, object]:
+        if name not in {"search", "execute"} or (
+            name == "execute" and arguments.get("operation") not in READS
+        ):
+            raise DistrictError("Only approved District read operations may be called.")
+        response, _ = self.rpc("tools/call", {"name": name, "arguments": arguments})
+        if response.get("isError"):
+            raise DistrictError("District could not complete the guest lookup.")
+        if isinstance(response.get("structuredContent"), dict):
+            return obj(response["structuredContent"])
+        for part in rows(response.get("content")):
+            if part.get("type") == "text" and isinstance(text := part.get("text"), str):
+                return decode(text.encode("utf-8"))
+        raise DistrictError("District returned no readable results.")
+
+    def read(self, operation: str, **arguments: object) -> dict[str, object]:
+        return self.tool("execute", {"operation": operation, "arguments": arguments})
+
+
+def location(client: DistrictClient, city: str) -> dict[str, object]:
+    places = rows(
+        client.read("consumer.location_search", searched_text=city).get("places")
+    )
+    for place in places:
+        if place.get("type") != "city" or title_key(place.get("name")) != title_key(
+            city
+        ):
+            continue
+        lat, lng = place.get("lat"), place.get("lng")
+        if (
+            type(lat) in (int, float)
+            and type(lng) in (int, float)
+            and -90 <= cast(float, lat) <= 90
+            and -180 <= cast(float, lng) <= 180
+            and lat != 0
+            and lng != 0
+        ):
+            return {"lat": lat, "lng": lng}
+    raise DistrictError("District could not find that city. Use its full city name.")
+
+
+def movie_id(client: DistrictClient, title: str, geo: dict[str, object]) -> str:
+    matches = rows(
+        client.read("consumer.search", keyword=title, tab_id="movies", **geo).get(
+            "results"
+        )
+    )
+    direct = exact_movie_ids(matches, title)
+    if not direct:
+        feed = client.read("consumer.discovery", layout_type="movies_home_v2", **geo)
+        direct = exact_movie_ids(
+            [
+                item
+                for rail in rows(feed.get("rails"))
+                for item in rows(rail.get("items"))
+            ],
+            title,
+        )
+    if len(direct) != 1:
+        raise DistrictError(
+            "No unique exact movie match. Check the spelling or use --movie-id."
+        )
+    return direct.pop()
+
+
+def exact_movie_ids(items: list[dict[str, object]], title: str) -> set[str]:
+    return {
+        identifier
+        for item in items
+        if item.get("type") == "movie"
+        and title_key(item.get("name")) == title_key(title)
+        and isinstance(identifier := item.get("id"), str)
+        and re.fullmatch(r"[0-9]+", identifier)
+    }
+
+
+def showtimes(
+    client: DistrictClient,
+    city: str,
+    title: str | None,
+    identifier: str | None,
+    day: str | None,
+) -> dict[str, object]:
+    client.tool(
+        "search",
+        {
+            "query": f"Find movie showtimes, prices and remaining seats for a specific film in {city}.",
+            "limit": 5,
+        },
+    )
+    geo = location(client, city)
+    if identifier is None:
+        assert title is not None
+        identifier = movie_id(client, title, geo)
+    arguments = geo | {"movie_id": identifier}
+    if day:
+        arguments["date"] = day
+    return client.read("consumer.movie_showtimes", **arguments)
+
+
+def number(value: object) -> str:
+    if type(value) is int:
+        return str(value) if 0 <= value <= 1_000_000_000 else "?"
+    if type(value) is float and math.isfinite(value) and 0 <= value <= 1_000_000_000:
+        return f"{value:.2f}"
+    return "?"
+
+
+def format_results(result: dict[str, object], city: str) -> str:
+    movie = obj(result.get("movie"))
+    cinemas = rows(result.get("cinemas"))
+    lines = [
+        f"{display(movie.get('name'))} | {city} | {display(result.get('date'))} (India time)"
+    ]
+    for cinema in cinemas:
+        lines.append(f"\n{display(cinema.get('name'))}")
+        for show in rows(cinema.get("sessions")):
+            seats = number(show.get("available_seats"))
+            availability = (
+                "Sold out"
+                if show.get("sold_out") is True or seats == "0"
+                else "Availability unknown"
+                if seats == "?"
+                else f"{seats} seats left"
+            )
+            low, high = number(show.get("min_price")), number(show.get("max_price"))
+            price = (
+                "Price unknown" if (low, high) == ("?", "?") else f"INR {low}–{high}"
+            )
+            lines.append(
+                f"  {display(show.get('start_time'))} | {display(show.get('language'))} "
+                f"{display(show.get('format'))} | {price} | {availability}"
+            )
+    if not cinemas:
+        lines.append(
+            "No showtimes returned. Check the District app for other dates or languages."
+        )
+    return "\n".join(lines)
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(
+        description="Look up a movie's showtimes once as a District guest."
+    )
+    movie = parser.add_mutually_exclusive_group(required=True)
+    movie.add_argument("--movie", help="Exact movie title")
+    movie.add_argument("--movie-id", help="Numeric District movie ID")
+    parser.add_argument(
+        "--city", default="Chennai", help="City name (default: Chennai)"
+    )
+    parser.add_argument(
+        "--date", type=date.fromisoformat, help="Show date in India, YYYY-MM-DD"
+    )
+    args = parser.parse_args()
+    city = args.city.strip()
+    if not city.isprintable() or not 3 <= len(city) <= 100:
+        parser.error("--city must be a city name")
+    if args.movie is not None and (
+        len(title_key(args.movie)) < 2 or len(args.movie) > 150
+    ):
+        parser.error("--movie must be a movie title")
+    if args.movie_id is not None and not re.fullmatch(r"[0-9]{1,20}", args.movie_id):
+        parser.error("--movie-id must be numeric")
+    with requests.Session() as session:
+        session.trust_env = False
+        client = DistrictClient(session)
+        try:
+            client.start()
+            result = showtimes(
+                client,
+                city,
+                args.movie,
+                args.movie_id,
+                args.date.isoformat() if args.date else None,
+            )
+            print(format_results(result, city))
+            return 0
+        except DistrictError as exc:
+            print(exc, file=sys.stderr)
+            return 1
+        finally:
+            client.close()
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -2,8 +2,8 @@
 
 A self-hosted Python service for checking showtime availability and sending ntfy
 alerts. The current release runs end to end with a loopback booking simulator.
-Support for BookMyShow and District is gated on permitted access and verified
-site behavior. See the [provider integration requirements](docs/adapter-development.md).
+District showtimes are available through a separate on-demand guest lookup.
+Background checks for BookMyShow and District remain disabled. See the [provider integration requirements](docs/adapter-development.md).
 
 ```mermaid
 flowchart LR
@@ -56,6 +56,21 @@ target is a literal loopback address. Its browser requests stay on that origin.
 `--once` checks listings without reading seat maps. Consecutive diagnostic
 commands honor the configured minimum polling delay. Closing the fixture
 server leaves state in the ignored local runtime directories.
+
+## Look up a District movie
+
+Check an exact film title in Chennai using District's guest connector. This
+prints the cinema, showtime, price range, and reported seats left.
+
+```sh
+.venv/bin/python district_lookup.py --movie 'Exact movie title'
+```
+
+Use `--date YYYY-MM-DD` for a specific India date, `--city` to change the city,
+or `--movie-id` instead of the title if District has more than one match. The
+command uses the existing Python environment and needs no phone number, OTP,
+browser, or AI service. It runs once, leaves the monitor service settings
+alone, and performs no booking. [District developer documentation](https://studio.district.in/mcp/).
 
 ## Configure and operate
 

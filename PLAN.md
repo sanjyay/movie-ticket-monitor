@@ -51,3 +51,7 @@ Ubuntu 24.04 remains the reference target. Ubuntu 26.04 fixture validation
 passed with exact executable AppArmor rules, and the installer now accepts
 both releases. The production acceptance gate still requires an authorized
 install and systemd validation on the target host.
+
+District's official guest connector supports a separate, manually invoked
+showtime lookup. This delivers live reads while the background polling decision
+remains unresolved. The command does not run as part of either provider adapter.

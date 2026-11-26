@@ -25,3 +25,8 @@
   The installer tests sandboxed startup before switching releases and uses
   the same two profile names for a rollback. The system-wide namespace policy
   stays in effect.
+
+- The District lookup is separate from the service. It uses the provider's
+  public guest flow to make one requested lookup, allows only known read
+  operations, and handles OAuth tokens in memory. The daemon stays disabled
+  for live District access until unattended polling terms are established.

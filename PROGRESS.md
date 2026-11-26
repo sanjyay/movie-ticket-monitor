@@ -139,3 +139,17 @@ The monitor remains stopped because the fixture server was removed and the
 live provider adapters are disabled. Boot startup, a VNC client session through
 the SSH tunnel, and a real ntfy push are still unverified. The remaining gate
 for live alerts is a provider-approved read-only access route.
+
+### District one-time lookup
+
+Added `district_lookup.py` and two mocked connector tests. The command uses
+District's public guest OAuth registration and MCP connector with a fixed
+read allowlist for city resolution, discovery, and showtimes. It stops on
+rejection or rate limiting, keeps the guest token in memory, and revokes it
+on exit. It is separate from the background monitor and checkout.
+
+Verified a live, read-only lookup for O.M: Operation Mole in Chennai. District
+returned showtimes, INR price ranges, and reported seats left. The exact title
+was found through the movie feed after District's keyword search returned
+other titles. No reservation or notification was made. The full local suite
+passed all **46 tests** under Xvfb. Ruff lint and formatting and mypy passed.
