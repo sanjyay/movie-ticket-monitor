@@ -5,8 +5,9 @@ import json
 import math
 import re
 import sys
-from datetime import date
+from datetime import date, datetime
 from typing import cast
+from zoneinfo import ZoneInfo
 
 import requests
 
@@ -309,12 +310,39 @@ def number(value: object) -> str:
     return "?"
 
 
+def parse_date(value: str) -> date:
+    try:
+        return datetime.strptime(value, "%d-%m-%Y").date()
+    except ValueError:
+        try:
+            return date.fromisoformat(value)
+        except ValueError:
+            raise argparse.ArgumentTypeError("use DD-MM-YYYY or YYYY-MM-DD") from None
+
+
+def show_clock(value: object, day: date | None) -> str:
+    if not isinstance(value, str):
+        return "Time unknown"
+    try:
+        stamp = datetime.fromisoformat(value)
+    except ValueError:
+        return "Time unknown"
+    if stamp.utcoffset() is None:
+        return "Time unknown"
+    local = stamp.astimezone(ZoneInfo("Asia/Kolkata"))
+    clock = local.strftime("%I:%M %p IST").lstrip("0")
+    return clock if local.date() == day else f"{local:%d-%m-%Y}, {clock}"
+
+
 def format_results(result: dict[str, object], city: str) -> str:
     movie = obj(result.get("movie"))
     cinemas = rows(result.get("cinemas"))
-    lines = [
-        f"{display(movie.get('name'))} | {city} | {display(result.get('date'))} (India time)"
-    ]
+    try:
+        day = date.fromisoformat(display(result.get("date")))
+    except ValueError:
+        day = None
+    heading_date = day.strftime("%d-%m-%Y") if day else "Date unknown"
+    lines = [f"{display(movie.get('name'))} | {city} | {heading_date}"]
     for cinema in cinemas:
         lines.append(f"\n{display(cinema.get('name'))}")
         for show in rows(cinema.get("sessions")):
@@ -331,7 +359,7 @@ def format_results(result: dict[str, object], city: str) -> str:
                 "Price unknown" if (low, high) == ("?", "?") else f"INR {low}–{high}"
             )
             lines.append(
-                f"  {display(show.get('start_time'))} | {display(show.get('language'))} "
+                f"  {show_clock(show.get('start_time'), day)} | {display(show.get('language'))} "
                 f"{display(show.get('format'))} | {price} | {availability}"
             )
     if not cinemas:
@@ -352,7 +380,9 @@ def main() -> int:
         "--city", default="Chennai", help="City name (default: Chennai)"
     )
     parser.add_argument(
-        "--date", type=date.fromisoformat, help="Show date in India, YYYY-MM-DD"
+        "--date",
+        type=parse_date,
+        help="Show date in India, DD-MM-YYYY (YYYY-MM-DD also accepted)",
     )
     args = parser.parse_args()
     city = args.city.strip()

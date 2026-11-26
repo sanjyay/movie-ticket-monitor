@@ -128,3 +128,28 @@ def test_rate_limit_stops_without_retry():
     with pytest.raises(DistrictError, match="rate-limited"):
         DistrictClient(session).start()
     assert session.post.call_count == 1
+
+
+def test_local_date_time_and_midnight():
+    from district_lookup import parse_date
+
+    assert parse_date("16-12-2026") == parse_date("2026-12-16")
+    report = format_results(
+        {
+            "movie": {"name": "Dune"},
+            "date": "2026-12-16",
+            "cinemas": [
+                {
+                    "name": "INOX",
+                    "sessions": [
+                        {"start_time": "2026-12-16T19:25:00+05:30"},
+                        {"start_time": "2026-12-16T19:00:00Z"},
+                    ],
+                }
+            ],
+        },
+        "Chennai",
+    )
+    assert "Dune | Chennai | 16-12-2026" in report
+    assert "7:25 PM IST" in report
+    assert "17-12-2026, 12:30 AM IST" in report

@@ -158,3 +158,7 @@ The Ubuntu server checkout was updated to `75bbe2c`. A second live
 read-only lookup through its already installed Python environment returned
 Chennai showtimes, prices, and seat counts. The systemd monitor stayed
 inactive and disabled.
+
+The District CLI now accepts `DD-MM-YYYY` and ISO dates and prints showtimes
+in 12-hour India time. Shows crossing midnight include their actual date.
+The three District tests, Ruff, and mypy passed.

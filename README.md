@@ -66,7 +66,7 @@ prints the cinema, showtime, price range, and reported seats left.
 .venv/bin/python district_lookup.py --movie 'Exact movie title'
 ```
 
-Use `--date YYYY-MM-DD` for a specific India date, `--city` to change the city,
+Use `--date DD-MM-YYYY` for a specific India date, `--city` to change the city,
 or `--movie-id` instead of the title if District has more than one match. The
 command uses the existing Python environment and needs no phone number, OTP,
 browser, or AI service. It runs once, leaves the monitor service settings
