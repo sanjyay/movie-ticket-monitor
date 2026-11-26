@@ -222,3 +222,14 @@ screenings for Chennai on 17-12-2026. The scheduled adapter now alternates
 the two watches on one polling deadline, including across restarts. Its English
 filter was tested with a mixed-language fixture. The 12 focused tests, Ruff,
 and mypy passed. Interactive sudo is still needed for activation.
+
+### Live two-film activation
+
+Ubuntu is running release `d9e405a` with the monitor enabled at boot.
+The 120-second shared interval alternates Dune: Part Three (December 16,
+IMAX from 7 PM IST) and Avengers: Doomsday (December 17, English). Both
+require at least two reported seats. The initial polls queued three Dune
+alerts and one Avengers alert. ntfy accepted all four with HTTP 200 and
+stored links to the correct District listings. The next poll for each movie
+found unchanged results and queued zero repeat alerts. No service restart
+or reboot was performed during this live validation.
