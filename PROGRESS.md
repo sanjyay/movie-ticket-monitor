@@ -205,3 +205,8 @@ migration retains existing v2 events. The full suite passed **65 tests**;
 Ruff and mypy also passed. A labeled link test can run without starting the
 monitor. Live scheduled access and opening the alert on the phone remain
 separate checks.
+
+On Ubuntu, the labeled District link test was accepted by private ntfy
+with HTTP 200. The authenticated recipient feed contained the exact public
+Dune link with `fromdate=2026-12-16`. The scheduled monitor remained inactive
+and disabled. Tapping the notification on the phone is still to be confirmed.
