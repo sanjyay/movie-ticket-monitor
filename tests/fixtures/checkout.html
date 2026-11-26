@@ -1,0 +1,15 @@
+<!doctype html><meta charset="utf-8"><title>Simulated checkout</title>
+<main data-state="checkout" data-held="false">
+  <h1>Simulated checkout</h1><output data-selection="" data-total="0" data-currency="INR"></output>
+</main>
+<script>
+const root = document.querySelector('main');
+const output = document.querySelector('output');
+const options = new URLSearchParams(location.search);
+output.dataset.selection = sessionStorage.getItem('simulationSeats') || '';
+output.dataset.total = sessionStorage.getItem('simulationTotal') || '0';
+if (options.has('held')) {
+  root.dataset.held = 'true';
+  root.dataset.expires = '2099-06-21T19:10:00+05:30';
+}
+</script>

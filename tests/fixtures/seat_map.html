@@ -1,0 +1,44 @@
+<!doctype html><meta charset="utf-8"><title>Simulated seating</title>
+<main data-state="seatmap" data-show="evening" data-geometry="true">
+  <h1>Simulated auditorium</h1>
+  <div id="seats"></div>
+  <output data-selection="" data-total="0" data-currency="INR"></output>
+  <button data-checkout>Simulate checkout</button>
+</main>
+<script>
+const root = document.querySelector('main');
+const output = document.querySelector('output');
+const area = document.querySelector('#seats');
+const options = new URLSearchParams(location.search);
+const selected = new Set();
+for (const [row, y] of [['A', 0], ['H', 8], ['K', 12]]) {
+  for (const x of [0, 1, 2, 4, 5, 6]) {
+    const id = row + x;
+    const button = document.createElement('button');
+    button.dataset.seat = id;
+    Object.assign(button.dataset, {label:id, row, x, y, available:String(row === 'H'),
+      restricted:String(x === 0), category:'standard', price:'250', currency:'INR'});
+    button.textContent = id;
+    button.setAttribute('aria-pressed', 'false');
+    area.append(button);
+    button.addEventListener('click', () => {
+      if (row !== 'H' || (options.has('stale') && selected.size)) return;
+      if (selected.has(id)) selected.delete(id); else selected.add(id);
+      button.setAttribute('aria-pressed', String(selected.has(id)));
+      output.dataset.selection = [...selected].join(' ');
+      output.dataset.total = selected.size * (options.has('price') ? 300 : 250);
+    });
+    if ([0, 1, 4, 5].includes(x)) {
+      const edge = document.createElement('i');
+      Object.assign(edge.dataset, {from:id, to:row + (x + 1)});
+      area.append(edge);
+    }
+  }
+}
+document.querySelector('[data-checkout]').addEventListener('click', () => {
+  if (options.has('ambiguous')) return;
+  sessionStorage.setItem('simulationSeats', output.dataset.selection);
+  sessionStorage.setItem('simulationTotal', output.dataset.total);
+  location.href = '/checkout.html?' + options.toString();
+});
+</script>
