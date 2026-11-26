@@ -41,3 +41,11 @@ storage_state*.json
 .idea/
 .vscode/
 .DS_Store
+
+.venv-python/
+.ruff_cache/
+.mypy_cache/
+runtime/
+artifacts/
+backups/
+*.sock

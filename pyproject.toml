@@ -1,0 +1,11 @@
+[tool.ruff]
+target-version = "py312"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "--strict-markers"
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+files = ["*.py", "adapters"]
