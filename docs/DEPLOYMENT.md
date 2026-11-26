@@ -4,8 +4,7 @@ The installer accepts Ubuntu 24.04 and 26.04 LTS. On Ubuntu 26.04.1 x86_64,
 44 fixture tests passed with sandboxed Chromium under Xvfb. On the target
 server, commit `e823788` passed installation, headed fixture polling, systemd
 restart, control socket, and localhost-only VNC listener checks. Boot startup
-and a VNC client session through the SSH tunnel remain unverified. BookMyShow and District are
-disabled. The steps below can validate the service with a loopback simulator
+and a VNC client session through the SSH tunnel remain unverified. BookMyShow is disabled. District's scheduled mode requires approved access. The steps below can validate the service with a loopback simulator
 without checking live inventory. Production installation, host changes, live
 provider testing, and test pushes require the appropriate authorization.
 
@@ -179,6 +178,34 @@ apps. Disconnect the viewer to leave Chromium open. If a future permitted
 checkout requires manual intervention, use the original browser through this
 desktop. Verify and complete payment yourself, then review and resume the
 monitor in the owner control CLI.
+
+## Private ntfy over Tailscale
+
+On the Ubuntu server, the setup helper uses a pinned Docker image and an
+authenticated ntfy topic named `movie-ticket-alerts`. The container listens on
+`127.0.0.1:8786`. Tailscale Serve adds TLS on port 8443 without replacing the
+existing port 443 route. Run these separately as the regular SSH user:
+
+```sh
+bash scripts/deploy/setup_private_ntfy.sh --bootstrap
+bash scripts/deploy/setup_private_ntfy.sh --connect
+```
+
+Bootstrapping checks anonymous denial and tests the publisher and read-only
+phone account separately. Connecting requires interactive sudo for the proxy
+and the protected monitor configuration. It checks the same permissions over
+HTTPS and sends one labeled test with the installed monitor. The password is
+available privately in
+`~/.local/share/movie-ticket-ntfy/phone-password`. On the phone, join the same
+tailnet, subscribe to `movie-ticket-alerts` at the HTTPS server URL printed by
+the helper, and add the `movie-phone` login. Confirm the alert appears on the
+phone. A successful HTTP response only verifies that ntfy accepted it. iOS
+background delivery with a self-hosted server may need the ntfy upstream
+configuration. See the [ntfy iOS notes](https://docs.ntfy.sh/known-issues/).
+
+To disable this endpoint, remove only the port 8443 Serve route with
+`sudo tailscale serve --https=8443 off`, and stop `movie-ticket-ntfy` with
+Docker. The private state directory stays in place.
 
 ## Back up, restore, update, and roll back
 

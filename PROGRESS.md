@@ -169,3 +169,27 @@ reported seat filters. The four District tests, Ruff, and mypy passed.
 District date edge cases now reject past dates and refuse to display a
 response for a date other than the one requested. The time filter gives
 a clear 24-hour input error. All nine District tests, Ruff, and mypy passed.
+
+### District scheduling and private notifications
+
+Prepared the scheduled District adapter. Configuration requires an approved
+client ID and minimum interval, a single film/date, and authenticated HTTPS
+ntfy. The adapter uses the exact requested date and passes reported total
+seats to the existing filters and SQLite outbox. It observes the polling
+floor even after errors. Fixture tests passed for minimum seats, sold-out
+recovery, unchanged results after restart, date substitution, and a 429
+deadline with mocked ntfy delivery. No live District polling was started.
+
+The local suite passed **55 tests**, with Ruff and mypy passing. The Ubuntu
+server now runs the pinned ntfy v2.38.1 container on loopback port 8786.
+Anonymous read/write was denied, the phone login could only read, and the
+publisher token could only write. The same checks passed after restarting the
+container. The existing Tailscale HTTPS service on port 443 stayed in place.
+
+Next run `scripts/deploy/setup_private_ntfy.sh --connect` in the server's
+interactive SSH terminal to add the tailnet-only port 8443 route, populate
+the protected monitor configuration, and send a labeled HTTPS test. A
+phone subscription is required to confirm delivery. The District developer
+reply is needed before enabling live monitoring. Once that is configured,
+install the updated monitor release, verify its live startup and restart,
+and schedule a reboot test separately.

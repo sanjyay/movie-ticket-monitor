@@ -30,3 +30,11 @@
   public guest flow to make one requested lookup, allows only known read
   operations, and handles OAuth tokens in memory. The daemon stays disabled
   for live District access until unattended polling terms are established.
+
+- Scheduled District uses the approved connector client and minimum interval,
+  with one film and one date per configuration. It does not create guest
+  client registrations. A substituted date fails the poll and a missing
+  listing does not assert a sellout.
+- Private notifications use a pinned ntfy container bound to loopback and a
+  separate tailnet HTTPS port. Publisher and phone accounts have separate,
+  narrow topic ACLs.
