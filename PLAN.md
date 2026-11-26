@@ -46,3 +46,8 @@ on Arch. Ubuntu execution, the live ntfy check, and the BookMyShow and District
 access gates still need separate evidence and authorization where applicable.
 See [PROGRESS.md](PROGRESS.md) for actual commands and results, and
 [DECISIONS.md](DECISIONS.md) for the implementation trade-offs.
+
+Ubuntu 24.04 remains the reference target. Ubuntu 26.04 fixture validation
+passed with exact executable AppArmor rules, and the installer now accepts
+both releases. The production acceptance gate still requires an authorized
+install and systemd validation on the target host.

@@ -19,3 +19,9 @@
   offline, refuses an unresolved checkout, and starts the service paused.
 - License selection needs the repository owner's decision. The documentation
   identifies the repository as private and grants no distribution license.
+
+- On Ubuntu 24.04 and 26.04, AppArmor grants user namespace access to the exact
+  headless and headed Chromium executables in the selected root-owned release.
+  The installer tests sandboxed startup before switching releases and uses
+  the same two profile names for a rollback. The system-wide namespace policy
+  stays in effect.

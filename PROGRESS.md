@@ -37,7 +37,7 @@ and [decisions](DECISIONS.md).
    listing scopes, IDs, cadence, prices, authentication, availability and
    restricted states with sanitized samples. Validate the providers independently.
    [Adapter handoff](docs/adapter-development.md)
-2. On authorized Ubuntu 24.04, test install and rerun, sandboxing under the
+2. On authorized Ubuntu 24.04 or 26.04, test install and rerun, sandboxing under the
    service account, display readiness, localhost VNC, systemd stop and restart,
    reboot, backup restore, and health checks. [Deployment handoff](docs/DEPLOYMENT.md)
 3. With the approved private topic configured, run one labelled test push and
@@ -47,3 +47,76 @@ and [decisions](DECISIONS.md).
 
 The next deployment session can first review the committed release, then
 validate the loopback flow on an authorized Ubuntu host.
+
+## Ubuntu 26.04.1 server preflight
+
+Commit `3e0fc7d` was tested over SSH on x86_64 with Python 3.14.4. All 30
+tracked Python files and the deployment shell scripts passed syntax checks.
+System Python lacked `ensurepip` and pip. A temporary unprivileged uv
+environment installed all 21 pinned packages and passed dependency checks,
+Ruff lint and format checks, and mypy. With a short pytest base path for Unix
+sockets, the non-browser subset passed 28 tests. This included the paused
+service, control socket, and SQLite backup and restore tests.
+
+Playwright downloaded Chromium 158.0.8127.18. Its headless launch with
+sandboxing enabled failed with `No usable sandbox!`. The server reported
+`apparmor_restrict_unprivileged_userns=1`, and an unprivileged user namespace
+probe failed with `Operation not permitted`. The browser fixture tests
+therefore remain unverified on this server. Xvfb and x11vnc were absent.
+The temporary checkout, packages, and browsers were removed after testing.
+
+The initial 24.04-only installer was not used for this preflight. A scoped
+sandbox configuration was tested separately, as recorded below.
+
+### Proposed 26.04 sandbox and display test
+
+The server's AppArmor parser accepted the following profiles in compile-only
+mode. Both paths are exact and would be under a dedicated, root-owned test
+directory. The directory did not exist during preflight.
+
+```apparmor
+abi <abi/4.0>,
+include <tunables/global>
+
+profile movie-ticket-validation-chrome /opt/movie-ticket-monitor-validation/chromium-1254/chrome-linux64/chrome flags=(unconfined) {
+  userns,
+}
+
+profile movie-ticket-validation-headless /opt/movie-ticket-monitor-validation/chromium_headless_shell-1254/chrome-headless-shell-linux64/chrome-headless-shell flags=(unconfined) {
+  userns,
+}
+```
+
+A read-only APT simulation for `python3-venv xvfb xauth libatomic1` with
+`--no-upgrade --no-install-recommends` reported 12 new packages, 0 upgrades,
+and 0 removals. With administrator approval, install those test prerequisites,
+stage the pinned browser binaries in the root-owned directory, and load the two
+test profiles. Run the full loopback tests as the unprivileged SSH user with
+headed Chromium under Xvfb. Remove the temporary profiles and browser files
+afterward. The new APT packages would remain installed pending a separate
+removal decision. The test requires no systemd units, VNC listener, live booking,
+or ntfy push.
+
+### Ubuntu 26.04.1 fixture result and installer update
+
+The owner installed the approved test prerequisites and ran the temporary
+validation script. On Ubuntu 26.04.1 x86_64 with Python 3.14.4, sandboxed
+Chromium 158.0.8127.18 launched, all **44 tests passed in 38.56 seconds** under
+Xvfb, and Ruff and mypy passed. A read-only follow-up confirmed both temporary
+directories were removed, the server-wide namespace restriction remained on,
+and no monitor units were installed. Direct inspection of loaded AppArmor
+profiles requires administrator access.
+
+The repository installer now recognizes Ubuntu 26.04 alongside 24.04.
+`deployment/apparmor.sh` scopes namespace access to the exact root-owned
+Chromium paths and checks sandboxed creation as the service user before
+selecting the release. `deployment/uninstall.sh` removes the app rules.
+Documentation explains policy persistence and rollback. Shell syntax checks
+passed. On the target server, the actual helper's x86-64 and ARM64 policy text
+compiled without kernel loading. Checks rejected wildcard paths, temporary and
+mismatched release paths, and a symlinked browser path. This is syntax and path
+validation only for ARM64.
+
+Next, review and separately authorize an installation on Ubuntu 26.04.
+Installer execution, sandboxed startup under the real service account,
+private VNC, systemd restart, and reboot remain unverified.

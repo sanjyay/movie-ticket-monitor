@@ -7,18 +7,21 @@ if [[ ${1:-} != --install-ubuntu || $# != 2 || ! $2 =~ ^[a-f0-9]{40}$ ]]; then
     exit 2
 fi
 . /etc/os-release
-if [[ $ID != ubuntu || $VERSION_ID != 24.04 || $EUID != 0 ]]; then
-    echo 'This installer requires Ubuntu 24.04 and explicit administrator access.' >&2
+if [[ $ID != ubuntu || ( $VERSION_ID != 24.04 && $VERSION_ID != 26.04 ) || $EUID != 0 ]]; then
+    echo 'This installer requires Ubuntu 24.04 or 26.04 and explicit administrator access.' >&2
     exit 2
 fi
 
 commit=$2
 source_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
+source "$source_dir/deployment/apparmor.sh"
 root=/opt/movie-ticket-monitor
 release="$root/releases/$commit"
 owner=movie-ticket
 caller=${SUDO_USER:-root}
 runuser -u "$caller" -- git -C "$source_dir" cat-file -e "$commit^{commit}"
+exec 9>/run/lock/movie-ticket-monitor-install.lock
+flock -n 9 || { echo 'Another installer or uninstaller is running.' >&2; exit 1; }
 if systemctl is-active --quiet movie-ticket-monitor.service ||
    systemctl is-active --quiet movie-ticket-display.service ||
    systemctl is-active --quiet movie-ticket-remote-desktop.service; then
@@ -28,7 +31,7 @@ fi
 
 echo 'Installing Ubuntu dependencies, creating the service account, and preparing the reviewed release.'
 apt-get update
-apt-get install -y python3 python3-venv xvfb xauth x11-utils openbox x11vnc git
+apt-get install -y python3 python3-venv xvfb xauth x11-utils openbox x11vnc git apparmor libatomic1
 if ! id "$owner" >/dev/null 2>&1; then
     useradd --system --user-group --home-dir /var/lib/movie-ticket-monitor --shell /usr/sbin/nologin "$owner"
 fi
@@ -48,6 +51,8 @@ if [[ ! -f $release/.installed ]]; then
     PLAYWRIGHT_BROWSERS_PATH="$release/.venv/browsers" "$release/.venv/bin/python" -m playwright install chromium
     touch "$release/.installed"
 fi
+# Load the exact paths for the selected release, including when rolling back.
+install_chromium_policy "$release" "$owner"
 if [[ ! -e /etc/movie-ticket-monitor/.env ]]; then
     sed \
         -e 's|^BROWSER_PROFILE_PATH=.*|BROWSER_PROFILE_PATH=/var/lib/movie-ticket-monitor/browser_profile|' \

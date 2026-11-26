@@ -1,7 +1,8 @@
-# Ubuntu 24.04 deployment handoff
+# Ubuntu 24.04 and 26.04 deployment handoff
 
-The installer, units, and maintenance tools are ready for review. Ubuntu
-installation and reboot tests remain pending. BookMyShow and District are
+The installer accepts Ubuntu 24.04 and 26.04 LTS. On Ubuntu 26.04.1 x86_64,
+44 fixture tests passed with sandboxed Chromium under Xvfb. Installation as a
+service, VNC, and reboot tests remain pending. BookMyShow and District are
 disabled. The steps below can validate the service with a loopback simulator
 without checking live inventory. Production installation, host changes, live
 provider testing, and test pushes require the appropriate authorization.
@@ -21,8 +22,9 @@ cat /etc/os-release
 uname -m
 ```
 
-The installer uses Ubuntu's Python 3.12, installs Playwright's system
-dependencies, Xvfb, Xauthority tools, Openbox, and x11vnc, and creates the
+The installer uses the distribution Python (3.12 on Ubuntu 24.04 and 3.14
+on Ubuntu 26.04). It installs Playwright's system dependencies, AppArmor,
+Xvfb, Xauthority tools, Openbox, and x11vnc, and creates the
 unprivileged `movie-ticket` account. It installs systemd units and runs
 `daemon-reload`. The commit is archived into a root-owned release with its own
 virtual environment and browser binaries. Runtime data, browser profiles, and
@@ -72,11 +74,16 @@ sudo ss -ltnp '( sport = :5900 )'
 
 Confirm VNC binds only to IPv4 or IPv6 loopback and that no X11 or Chromium
 debugging TCP port is exposed. Use the SSH tunnel below before opening the
-session. Ubuntu 24.04 can restrict Chromium's user namespaces through
-AppArmor. If sandboxed startup fails, inspect the journal and record the
-exact executable and denial. A narrowly scoped, separately reviewed AppArmor
-profile may be needed. Keep the browser sandbox and system protections
-enabled. [Ubuntu 24.04 security notes](https://documentation.ubuntu.com/release-notes/24.04/).
+session. The installer checks that the browser executables and their parent
+directories are root-owned and protected from unprivileged writes. It then loads
+two AppArmor rules granting namespace access to those exact paths and verifies
+sandboxed headless Chromium as `movie-ticket` before switching the active
+release. It saves the rules in `/etc/apparmor.d/movie-ticket-monitor` for reboot.
+If that startup check fails, the installer restores the prior policy or unloads
+the new test policy. Inspect the exact executable and any kernel-journal denial
+before trying again. The server-wide namespace restriction remains in effect.
+[Chromium AppArmor guidance](https://chromium.googlesource.com/chromium/src/+/main/docs/security/apparmor-userns-restrictions.md).
+
 
 ## Session and foreground checks
 
@@ -205,11 +212,13 @@ sudo -u movie-ticket bash deployment/restore.sh \
 To update, validate pinned dependencies and fixtures on development, record the
 prior release and schema versions, back up configuration and state, stop all
 three services, then run the installer for the reviewed new commit. To roll
-back, run the same installer with the recorded prior commit. Restore matching
+back, use the reviewed installer that supports your Ubuntu version with the
+recorded prior commit. That installer restores the corresponding browser paths
+in the AppArmor rules. Restore matching
 state if the prior version cannot read the new schema. Test foreground checks
 before returning to service. Uninstall the units with
-`sudo bash deployment/uninstall.sh --remove-units`. The script preserves code,
-configuration, profiles, state, and logs.
+`sudo bash deployment/uninstall.sh --remove-units`. The script removes the units and this monitor’s AppArmor rules. It preserves
+code, configuration, browser profiles, state, and logs.
 
 ## Diagnose and record the Ubuntu result
 
