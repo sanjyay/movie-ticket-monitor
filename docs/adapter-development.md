@@ -24,3 +24,26 @@ defined in the local fixtures. They are project-owned test selectors. Use
 `/seat_map.html?held`, `?stale`, `?price` and `?ambiguous` in tests for the
 different simulated flows. Add evidence without tokens, full checkout links,
 browser storage, or payment information. [Fixture policy](../tests/fixtures/README.md).
+
+## Provider access findings
+
+- [BookMyShow’s terms](https://in.bookmyshow.com/terms-and-conditions) discuss
+  written permission for scraping. We have no permission or documented public
+  showtime API for this monitor. Keep the adapter disabled.
+- [District’s developer site](https://studio.district.in/mcp/) documents
+  showtimes, prices, and remaining seats in its personal-use connector.
+  It lists supported clients and provides a contact for new integrations.
+  It does not document unattended polling by a standalone service or a
+  permitted polling rate. The [District terms](https://www.district.in/policies/terms-of-service/)
+  also restrict scraping. Use the developer contact for a supported route.
+
+Suggested inquiry for District’s published developer address:
+
+> I run a private movie reminder for personal use in Chennai. Is there a
+> supported read-only API or connector grant that permits scheduled checks from
+> a standalone service? I only need showtimes, ticket prices, and public
+> availability for selected films or venues. The service will never hold seats,
+> book tickets, or pay. Please let me know which interface, authentication, and
+> polling cadence are permitted.
+
+The inquiry is a draft. No provider has been contacted.

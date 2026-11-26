@@ -120,3 +120,22 @@ validation only for ARM64.
 Next, review and separately authorize an installation on Ubuntu 26.04.
 Installer execution, sandboxed startup under the real service account,
 private VNC, systemd restart, and reboot remain unverified.
+
+### Installed service verification on Ubuntu 26.04.1
+
+Commit `e823788` was installed on the target Ubuntu server. The installer
+verified sandboxed Chromium as the dedicated service user. The systemd units
+passed verification. The verifier printed warnings from existing XFS and
+CasaOS units and continued.
+
+The headed monitor successfully polled a sold-out loopback fixture under
+systemd before and after a restart. The control socket reported two successful
+polls, zero failures, and no notification or checkout events. VNC listened
+only at `127.0.0.1:5900`. A follow-up over SSH confirmed the installed release
+and all three units loaded, inactive, and disabled, with no listener left on
+the VNC, display, or fixture ports.
+
+The monitor remains stopped because the fixture server was removed and the
+live provider adapters are disabled. Boot startup, a VNC client session through
+the SSH tunnel, and a real ntfy push are still unverified. The remaining gate
+for live alerts is a provider-approved read-only access route.

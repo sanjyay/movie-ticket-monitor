@@ -1,8 +1,10 @@
 # Ubuntu 24.04 and 26.04 deployment handoff
 
 The installer accepts Ubuntu 24.04 and 26.04 LTS. On Ubuntu 26.04.1 x86_64,
-44 fixture tests passed with sandboxed Chromium under Xvfb. Installation as a
-service, VNC, and reboot tests remain pending. BookMyShow and District are
+44 fixture tests passed with sandboxed Chromium under Xvfb. On the target
+server, commit `e823788` passed installation, headed fixture polling, systemd
+restart, control socket, and localhost-only VNC listener checks. Boot startup
+and a VNC client session through the SSH tunnel remain unverified. BookMyShow and District are
 disabled. The steps below can validate the service with a loopback simulator
 without checking live inventory. Production installation, host changes, live
 provider testing, and test pushes require the appropriate authorization.
