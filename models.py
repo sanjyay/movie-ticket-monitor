@@ -71,6 +71,7 @@ class ShowTime:
     availability: Availability
     price: Price | None
     navigation: str | None = None
+    available_seats: int | None = None
 
     def __post_init__(self) -> None:
         if self.starts.utcoffset() is None:

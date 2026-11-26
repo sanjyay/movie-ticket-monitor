@@ -13,11 +13,25 @@ from dotenv import dotenv_values
 from exceptions import ConfigError
 from models import Price
 
+DISTRICT_CONNECTOR = "https://mcp-server.district.in/v2/mcp"
+INDIA_TIME = ZoneInfo("Asia/Kolkata")
+
+
+@dataclass(frozen=True)
+class DistrictAccess:
+    client_id: str
+    interval: int
+    movie_id: str
+    day: date
+    city: str
+    timezone: ZoneInfo = INDIA_TIME
+
 
 @dataclass(frozen=True)
 class Target:
     provider: str
     url: str
+    district: DistrictAccess | None = None
 
 
 @dataclass(frozen=True)
@@ -233,6 +247,40 @@ def load_settings(file: Path = Path(".env")) -> Settings:
             raise ValueError
     except ValueError:
         raise ConfigError("SHOW_DATE_FILTERS: expected YYYY-MM-DD values") from None
+    if any(target.provider == "district" for target in targets):
+        if not token or parts.hostname == "example.invalid":
+            raise ConfigError(
+                "Scheduled District alerts require a configured ntfy topic and access token."
+            )
+        client_id = get("DISTRICT_APPROVED_CLIENT_ID")
+        if not client_id or not re.fullmatch(r"[!-~]{1,250}", client_id):
+            raise ConfigError(
+                "Scheduled District access requires DISTRICT_APPROVED_CLIENT_ID from District."
+            )
+        minimum = integer("DISTRICT_APPROVED_MIN_INTERVAL_SECONDS", 0)
+        movie_id = get("DISTRICT_MOVIE_ID")
+        city = get("DISTRICT_CITY", "Chennai")
+        if (
+            len(dates) != 1
+            or not re.fullmatch(r"[0-9]{1,20}", movie_id)
+            or not 3 <= len(city) <= 100
+            or not city.isprintable()
+        ):
+            raise ConfigError(
+                "District needs one SHOW_DATE_FILTERS date, a numeric DISTRICT_MOVIE_ID, and a city."
+            )
+        access = DistrictAccess(client_id, minimum, movie_id, dates[0], city)
+        if any(
+            target.provider == "district" and target.url != DISTRICT_CONNECTOR
+            for target in targets
+        ):
+            raise ConfigError("District target must be its official connector URL.")
+        targets = tuple(
+            Target(target.provider, target.url, access)
+            if target.provider == "district"
+            else target
+            for target in targets
+        )
     maximum = None
     if raw_limit := get("MAX_TICKET_PRICE"):
         try:

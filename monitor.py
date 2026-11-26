@@ -1,12 +1,13 @@
 import logging
 import random
 import unicodedata
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from time import monotonic
 
 from adapters.base import BookingSiteAdapter
+from adapters.district import DistrictAdapter
 from browser_manager import BrowserManager
 from checkout import assist
 from config import Preferences, Settings, Target
@@ -34,6 +35,7 @@ def matches(show: ShowTime, prefs: Preferences, now: datetime) -> bool:
     return (
         show.starts > now
         and show.availability == Availability.AVAILABLE
+        and (show.available_seats is None or show.available_seats >= prefs.count)
         and in_window
         and (not prefs.dates or local.date() in prefs.dates)
         and all(
@@ -82,9 +84,14 @@ def describe(show: ShowTime, prefs: Preferences) -> str:
     price = (
         f"{show.price.amount:f} {show.price.currency}" if show.price else "unverified"
     )
+    seats = ""
+    if show.available_seats is not None:
+        seats = f"\nReported seats left: {show.available_seats} (may be apart)"
+        if show.price:
+            price = f"up to {price}"
     return (
         f"Movie: {show.movie.title}\nVenue: {show.venue.name}\nFormat: {show.format}\n"
-        f"Showtime: {local:%Y-%m-%d %H:%M %Z}\nTicket price: {price}"
+        f"Showtime: {local:%Y-%m-%d %H:%M %Z}\nTicket price: {price}{seats}"
     )
 
 
@@ -101,7 +108,7 @@ class Monitor:
         settings: Settings,
         store: StateStore,
         browser: BrowserManager,
-        adapters: dict[str, BookingSiteAdapter],
+        adapters: Mapping[str, BookingSiteAdapter | DistrictAdapter],
         *,
         clock: Callable[[], datetime] | None = None,
         randomizer: random.Random | None = None,
@@ -134,8 +141,12 @@ class Monitor:
         adapter = self.adapters[name]
         started = monotonic()
         try:
-            page = self.browser.page(name)
-            listing = adapter.listing(page, target.url)
+            page = None
+            if isinstance(adapter, DistrictAdapter):
+                listing = adapter.listing(self.clock())
+            else:
+                page = self.browser.page(name)
+                listing = adapter.listing(page, target.url)
             current = self.clock()
             candidates = rank_shows(listing.shows, settings.preferences, current)
             messages = {
@@ -144,6 +155,8 @@ class Monitor:
             sample: tuple[tuple[str, ...], ...] = ()
             if (
                 seats
+                and page is not None
+                and not isinstance(adapter, DistrictAdapter)
                 and candidates
                 and candidates[0].navigation
                 and adapter.readonly_seat_map
@@ -188,6 +201,8 @@ class Monitor:
                 )
                 if (
                     settings.checkout
+                    and page is not None
+                    and not isinstance(adapter, DistrictAdapter)
                     and candidates
                     and candidates[0].navigation
                     and candidates[0].price is not None
@@ -214,6 +229,7 @@ class Monitor:
                 settings.backoff_initial * 2 ** min(previous.failures, 20),
             )
             due = max(
+                failed + adapter.minimum_interval,
                 failed + self.random.uniform(bound / 2, bound),
                 retry_deadline(exc.retry_after, failed),
             )

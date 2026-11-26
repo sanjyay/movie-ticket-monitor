@@ -55,3 +55,7 @@ install and systemd validation on the target host.
 District's official guest connector supports a separate, manually invoked
 showtime lookup. This delivers live reads while the background polling decision
 remains unresolved. The command does not run as part of either provider adapter.
+
+The District scheduling path is ready for provider confirmation. It uses a
+pre-approved client ID and cadence, checks one movie/date, and reaches the
+existing retry, SQLite, and ntfy pipeline without opening a browser.

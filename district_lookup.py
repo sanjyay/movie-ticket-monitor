@@ -27,6 +27,13 @@ MAX_RESPONSE = 2 * 1024 * 1024
 class DistrictError(Exception):
     """A lookup failed or the connector returned an unexpected response."""
 
+    def __init__(
+        self, message: str, *, status: int | None = None, retry_after: str | None = None
+    ):
+        super().__init__(message)
+        self.status = status
+        self.retry_after = retry_after
+
 
 def obj(value: object) -> dict[str, object]:
     if not isinstance(value, dict):
@@ -85,12 +92,18 @@ class DistrictClient:
                 if not 200 <= response.status_code < 300:
                     if response.status_code == 429:
                         raise DistrictError(
-                            "District rate-limited the lookup. Try again later."
+                            "District rate-limited the lookup. Try again later.",
+                            status=response.status_code,
+                            retry_after=response.headers.get("Retry-After"),
                         )
                     if response.status_code in {401, 403}:
-                        raise DistrictError("District rejected guest access.")
+                        raise DistrictError(
+                            "District rejected guest access.",
+                            status=response.status_code,
+                        )
                     raise DistrictError(
-                        f"District returned HTTP {response.status_code}."
+                        f"District returned HTTP {response.status_code}.",
+                        status=response.status_code,
                     )
                 data = bytearray()
                 for chunk in response.iter_content(chunk_size=8192):
@@ -141,20 +154,22 @@ class DistrictClient:
             )
         return obj(reply.get("result")), headers
 
-    def start(self) -> None:
-        body, _ = self.post(
-            "/register",
-            payload={
-                "client_name": "Movie Ticket Monitor",
-                "redirect_uris": ["http://127.0.0.1:8766/callback"],
-                "token_endpoint_auth_method": "none",
-                "grant_types": [GUEST],
-                "response_types": ["code"],
-            },
-        )
-        client_id = decode(body).get("client_id")
-        if not isinstance(client_id, str) or not client_id:
-            raise DistrictError("District did not register the guest client.")
+    def start(self, client_id: str | None = None) -> None:
+        if client_id is None:
+            body, _ = self.post(
+                "/register",
+                payload={
+                    "client_name": "Movie Ticket Monitor",
+                    "redirect_uris": ["http://127.0.0.1:8766/callback"],
+                    "token_endpoint_auth_method": "none",
+                    "grant_types": [GUEST],
+                    "response_types": ["code"],
+                },
+            )
+            registered_id = decode(body).get("client_id")
+            if not isinstance(registered_id, str) or not registered_id:
+                raise DistrictError("District did not register the guest client.")
+            client_id = registered_id
         self.client_id = client_id
         body, _ = self.post(
             "/token",
@@ -187,8 +202,8 @@ class DistrictClient:
             self.headers["Mcp-Session-Id"] = session_id
         self.rpc("notifications/initialized")
 
-    def close(self) -> None:
-        if self.token:
+    def close(self, *, revoke: bool = True) -> None:
+        if self.token and revoke:
             try:
                 self.post(
                     "/revoke", fields={"token": self.token, "client_id": self.client_id}
@@ -198,9 +213,8 @@ class DistrictClient:
                     "District guest token revocation could not be confirmed.",
                     file=sys.stderr,
                 )
-            finally:
-                self.token = ""
-                self.headers.pop("Authorization", None)
+        self.token = ""
+        self.headers.pop("Authorization", None)
 
     def tool(self, name: str, arguments: dict[str, object]) -> dict[str, object]:
         if name not in {"search", "execute"} or (
@@ -478,6 +492,7 @@ def main() -> int:
     with requests.Session() as session:
         session.trust_env = False
         client = DistrictClient(session)
+        revoke = True
         try:
             client.start()
             result = showtimes(
@@ -498,10 +513,11 @@ def main() -> int:
             )
             return 0
         except DistrictError as exc:
+            revoke = exc.status not in {401, 403, 429}
             print(exc, file=sys.stderr)
             return 1
         finally:
-            client.close()
+            client.close(revoke=revoke)
 
 
 if __name__ == "__main__":

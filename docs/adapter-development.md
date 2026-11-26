@@ -1,7 +1,7 @@
 # Provider adapter development
 
-BookMyShow and District remain disabled for background monitoring. A separate
-command can query District once as a guest. The approved plan identified catalogue
+BookMyShow remains disabled for background monitoring. District has an
+on-demand guest lookup and a scheduled adapter that requires approved access. The approved plan identified catalogue
 routes, but supplied no confirmed permission for unattended access, verified
 show-level markup, or checkout evidence. Replicate the reference adapter
 contract for each provider only after this evidence is available.
@@ -42,10 +42,12 @@ Suggested inquiry for District’s published developer address:
 
 > I run a private movie reminder for personal use in Chennai. Is there a
 > supported read-only API or connector grant that permits scheduled checks from
-> a standalone service? I only need showtimes, ticket prices, and public
-> availability for selected films or venues. The service will never hold seats,
-> book tickets, or pay. Please let me know which interface, authentication, and
-> polling cadence are permitted.
+> a standalone service? I only need showtimes, ticket prices, and reported
+> availability for one film on one date. The service does not hold seats or
+> book tickets. If the public guest connector is appropriate, can you confirm
+> which client ID and minimum interval we may use for scheduled requests,
+> including token and session setup? If a different feed is supported,
+> please share its documentation.
 
 The inquiry is a draft. No provider has been contacted.
 
@@ -75,3 +77,35 @@ select seats or request holds, payment, or OTPs.
 Filter a one-time lookup with `--format IMAX --after 19:00 --min-seats 2`.
 The time is inclusive in IST. Seat counts describe total availability,
 and District's showtime response does not establish whether seats are together.
+
+## District scheduled configuration
+
+Use this only if District confirms the standalone service can use the guest
+connector for scheduled lookups. If District supplies a different interface,
+confirm its request and response format before using it.
+
+- Set `TARGET_ADAPTER=district` and
+  `TARGET_URL=https://mcp-server.district.in/v2/mcp`.
+- Set `DISTRICT_APPROVED_CLIENT_ID` to the client ID District has approved and
+  `DISTRICT_APPROVED_MIN_INTERVAL_SECONDS` to the approved interval between
+  lookup cycles. The monitor never registers a new client for a scheduled
+  check. A cycle obtains a guest token, initializes MCP, reads a single
+  movie/date, and revokes the token. It also resolves the city on the first
+  cycle. It honors the larger of the configured limits and a server
+  `Retry-After` deadline, including after a restart.
+- Set `DISTRICT_MOVIE_ID`, one India date in `SHOW_DATE_FILTERS` as
+  `YYYY-MM-DD`, and optionally `DISTRICT_CITY` (defaults to Chennai). Use
+  `FORMAT_FILTERS=IMAX 2D,IMAX 3D` to accept either format and
+  `TIME_WINDOW_START=19:00` to check evening shows. `SEAT_COUNT` is the
+  minimum total reported seats, with no adjacency claim. A price cap uses
+  the upper end of the reported price range.
+- Leave checkout off and configure the private HTTPS ntfy topic and access
+  token. Run `--check-config`. Run `--once` for a read-only check before
+  starting the service. That check also respects the polling interval.
+
+If the connector returns a different date, reports a malformed listing, or
+does not provide availability, the monitor does not queue a ticket alert
+from that result. Missing shows are not treated as sold out. A confirmed
+drop below your seat count or sellout ends eligibility. If it later meets
+your criteria, it may alert again subject to the normal cooldown. Health and
+access alerts remain distinct from ticket alerts.
