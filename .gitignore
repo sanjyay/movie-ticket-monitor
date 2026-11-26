@@ -1,0 +1,43 @@
+# Project-local Python environments and generated files
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.coverage
+htmlcov/
+build/
+dist/
+*.egg-info/
+
+# Secrets (only the deliberately empty template is tracked)
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+credentials/
+secrets/
+
+# Runtime data and authenticated browser state
+*.db
+*.db-*
+*.sqlite
+*.sqlite-*
+*.sqlite3
+*.sqlite3-*
+data/
+state/
+logs/
+*.log
+browser-profile*/
+browser_profile*/
+playwright/.auth/
+.auth/
+storage-state*.json
+storage_state*.json
+
+# Editor and OS files
+.idea/
+.vscode/
+.DS_Store
