@@ -96,6 +96,7 @@ class ProviderState:
     due: float = 0
     blocked: str | None = None
     failures: int = 0
+    attempts: int = 0
 
 
 @dataclass(frozen=True)
@@ -149,7 +150,8 @@ class StateStore:
     def provider(self, name: str) -> ProviderState:
         with self.connect() as db:
             row = db.execute(
-                "SELECT due, blocked, failures FROM providers WHERE name=?", (name,)
+                "SELECT due,blocked,failures,success_count+failure_count FROM providers WHERE name=?",
+                (name,),
             ).fetchone()
         return ProviderState(*row) if row else ProviderState()
 

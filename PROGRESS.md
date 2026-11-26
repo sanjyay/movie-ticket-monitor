@@ -215,3 +215,10 @@ The owner confirmed the ntfy tap opened the District listings on the phone.
 Follow-up checks found no documented unattended polling interval on District's
 developer site. The Ubuntu monitor remains inactive and disabled, and the
 private ntfy HTTPS health endpoint returned healthy.
+
+Prepared an optional second District watch. Verified from a live, one-time
+District lookup that Avengers: Doomsday (`176735`) returned 39 English
+screenings for Chennai on 17-12-2026. The scheduled adapter now alternates
+the two watches on one polling deadline, including across restarts. Its English
+filter was tested with a mixed-language fixture. The 12 focused tests, Ruff,
+and mypy passed. Interactive sudo is still needed for activation.

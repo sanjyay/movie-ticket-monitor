@@ -98,8 +98,9 @@ def describe(show: ShowTime, prefs: Preferences) -> str:
             link_instruction = (
                 "\nTap to open the District movie page and select this cinema and time."
             )
+    language = f"{show.language} " if show.language else ""
     return (
-        f"Movie: {show.movie.title}\nVenue: {show.venue.name}\nFormat: {show.format}\n"
+        f"Movie: {show.movie.title}\nVenue: {show.venue.name}\nFormat: {language}{show.format}\n"
         f"Showtime: {start}\nTicket price: {price}{seats}{link_instruction}"
     )
 
@@ -151,16 +152,17 @@ class Monitor:
         started = monotonic()
         try:
             page = None
+            preferences = settings.preferences
             if isinstance(adapter, DistrictAdapter):
-                listing = adapter.listing(self.clock())
+                listing, preferences = adapter.poll(
+                    self.clock(), previous.attempts, preferences
+                )
             else:
                 page = self.browser.page(name)
                 listing = adapter.listing(page, target.url)
             current = self.clock()
-            candidates = rank_shows(listing.shows, settings.preferences, current)
-            messages = {
-                show.id: describe(show, settings.preferences) for show in candidates
-            }
+            candidates = rank_shows(listing.shows, preferences, current)
+            messages = {show.id: describe(show, preferences) for show in candidates}
             sample: tuple[tuple[str, ...], ...] = ()
             if (
                 seats

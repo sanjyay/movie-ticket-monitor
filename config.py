@@ -19,6 +19,15 @@ INDIA_TIME = ZoneInfo("Asia/Kolkata")
 
 
 @dataclass(frozen=True)
+class DistrictWatch:
+    movie_id: str
+    day: date
+    language: str
+    language_id: str
+    movie_link: str
+
+
+@dataclass(frozen=True)
 class DistrictAccess:
     client_id: str
     interval: int
@@ -27,6 +36,7 @@ class DistrictAccess:
     city: str
     timezone: ZoneInfo = INDIA_TIME
     movie_link: str | None = None
+    extra: DistrictWatch | None = None
 
 
 @dataclass(frozen=True)
@@ -281,8 +291,42 @@ def load_settings(file: Path = Path(".env")) -> Settings:
                 raise ConfigError(
                     "DISTRICT_MOVIE_PAGE_URL must be a public District movie page for DISTRICT_MOVIE_ID."
                 ) from None
+        extra = None
+        extra_keys = ("MOVIE_ID", "DATE", "LANGUAGE", "LANGUAGE_ID", "MOVIE_PAGE_URL")
+        if any(get(f"DISTRICT_EXTRA_{key}") for key in extra_keys):
+            extra_id, raw_day, language, language_id, url = (
+                get(f"DISTRICT_EXTRA_{key}") for key in extra_keys
+            )
+            try:
+                extra_day = date.fromisoformat(raw_day)
+                if (
+                    not re.fullmatch(r"[0-9]{1,20}", extra_id)
+                    or raw_day != extra_day.isoformat()
+                    or (extra_id, extra_day) == (movie_id, dates[0])
+                    or not 1 <= len(language) <= 50
+                    or not language.isprintable()
+                    or not re.fullmatch(r"[A-Za-z0-9_-]{1,80}", language_id)
+                ):
+                    raise ValueError
+                extra = DistrictWatch(
+                    extra_id,
+                    extra_day,
+                    language,
+                    language_id,
+                    district_movie_link(url, movie_id=extra_id, day=extra_day),
+                )
+            except ValueError:
+                raise ConfigError(
+                    "DISTRICT_EXTRA_* requires a distinct movie/date, language ID and public movie URL."
+                ) from None
         access = DistrictAccess(
-            client_id, minimum, movie_id, dates[0], city, movie_link=movie_link
+            client_id,
+            minimum,
+            movie_id,
+            dates[0],
+            city,
+            movie_link=movie_link,
+            extra=extra,
         )
         if any(
             target.provider == "district" and target.url != DISTRICT_CONNECTOR

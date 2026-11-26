@@ -1,12 +1,13 @@
 """Guest showtime adapter enabled only with provider-approved scheduling settings."""
 
 import re
-from datetime import datetime
+from dataclasses import replace
+from datetime import datetime, time
 from decimal import Decimal, InvalidOperation
 
 import requests
 
-from config import DistrictAccess
+from config import DistrictAccess, DistrictWatch, Preferences
 from district_lookup import (
     DistrictClient,
     DistrictError,
@@ -39,12 +40,18 @@ def upper_price(value: object) -> Price | None:
         return None
 
 
-def district_listing(response: dict[str, object], access: DistrictAccess) -> Listing:
-    if response.get("date") != access.day.isoformat():
+def district_listing(
+    response: dict[str, object],
+    access: DistrictAccess,
+    watch: DistrictWatch | None = None,
+) -> Listing:
+    day = watch.day if watch else access.day
+    movie_id = watch.movie_id if watch else access.movie_id
+    if response.get("date") != day.isoformat():
         raise SiteError(FailureKind.MARKUP)
     try:
         movie = obj(response.get("movie"))
-        if movie.get("id") != access.movie_id:
+        if movie.get("id") != movie_id:
             raise ValueError("unexpected movie")
         title = label(movie.get("name"))
         shows = []
@@ -52,6 +59,13 @@ def district_listing(response: dict[str, object], access: DistrictAccess) -> Lis
         for cinema in rows(response.get("cinemas")):
             venue = label(cinema.get("name"))
             for entry in rows(cinema.get("sessions")):
+                if watch:
+                    language = entry.get("language")
+                    if (
+                        not isinstance(language, str)
+                        or language.strip().casefold() != watch.language.casefold()
+                    ):
+                        continue
                 starts = local_start(entry.get("start_time"))
                 show_id = entry.get("id")
                 if not isinstance(show_id, str) or not re.fullmatch(
@@ -63,7 +77,7 @@ def district_listing(response: dict[str, object], access: DistrictAccess) -> Lis
                 identifiers.add(show_id)
                 # A listing can contain shows after midnight. Dates refer to their
                 # actual calendar day in India, not to the provider's programme day.
-                if starts.date() != access.day:
+                if starts.date() != day:
                     continue
                 count = entry.get("available_seats")
                 if entry.get("sold_out") is True:
@@ -72,7 +86,7 @@ def district_listing(response: dict[str, object], access: DistrictAccess) -> Lis
                     continue  # Unverified availability must not reset deduplication.
                 shows.append(
                     ShowTime(
-                        id=show_id,
+                        id=f"{movie_id}:{show_id}" if watch else show_id,
                         movie=Movie(title),
                         venue=Venue(venue),
                         format=label(entry.get("format")),
@@ -82,7 +96,8 @@ def district_listing(response: dict[str, object], access: DistrictAccess) -> Lis
                         else Availability.SOLD_OUT,
                         price=upper_price(entry.get("max_price")),
                         available_seats=count,
-                        click_url=access.movie_link,
+                        click_url=watch.movie_link if watch else access.movie_link,
+                        language=watch.language if watch else None,
                     )
                 )
         # One response does not establish that all languages or venues were listed.
@@ -97,10 +112,30 @@ class DistrictAdapter:
         self.minimum_interval = access.interval
         self.geo: dict[str, object] | None = None
 
-    def listing(self, now: datetime) -> Listing:
-        # This target is for one date. Never ask District again after it passes.
-        if now.astimezone(self.access.timezone).date() > self.access.day:
-            return Listing((), complete=False)
+    def poll(
+        self, now: datetime, attempts: int, preferences: Preferences
+    ) -> tuple[Listing, Preferences]:
+        today = now.astimezone(self.access.timezone).date()
+        watches: list[DistrictWatch | None] = [None] if today <= self.access.day else []
+        if self.access.extra and today <= self.access.extra.day:
+            watches.append(self.access.extra)
+        if not watches:
+            return Listing((), complete=False), preferences
+        watch = watches[attempts % len(watches)]
+        if watch:
+            preferences = replace(
+                preferences,
+                movies=(),
+                venues=(),
+                formats=(),
+                dates=(watch.day,),
+                timezone=self.access.timezone,
+                start=time.min,
+                end=time.max,
+            )
+        return self.listing(watch), preferences
+
+    def listing(self, watch: DistrictWatch | None) -> Listing:
         with requests.Session() as session:
             session.trust_env = False
             client = DistrictClient(session)
@@ -116,13 +151,17 @@ class DistrictAdapter:
                 )
                 if self.geo is None:
                     self.geo = location(client, self.access.city)
+                filters: dict[str, object] = {}
+                if watch:
+                    filters["language_id"] = watch.language_id
                 response = client.read(
                     "consumer.movie_showtimes",
-                    movie_id=self.access.movie_id,
-                    date=self.access.day.isoformat(),
+                    movie_id=watch.movie_id if watch else self.access.movie_id,
+                    date=(watch.day if watch else self.access.day).isoformat(),
                     **self.geo,
+                    **filters,
                 )
-                return district_listing(response, self.access)
+                return district_listing(response, self.access, watch)
             except DistrictError as exc:
                 revoke = exc.status not in {401, 403, 429}
                 kind = {

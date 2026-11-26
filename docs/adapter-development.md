@@ -126,3 +126,11 @@ the show and seats in District. No seat is held by the alert.
 For a one-time phone check, run `main.py --test-alert --district-link URL` with
 the ntfy credentials configured. This sends a labeled test only. It never
 polls District. Only public HTTPS District movie page URLs are accepted.
+
+For a second film in the same city, set all five `DISTRICT_EXTRA_*` fields in
+`.env.example`. Get its language ID from District's observed language list.
+The two films take turns under the same polling limit, including after a
+restart. The second film accepts any show format or time, uses the common
+minimum seat count and price cap, and requires the requested language on
+each individual screening. Once a film's date passes it is dropped from the
+rotation.

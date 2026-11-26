@@ -154,3 +154,65 @@ def test_district_alert_restart_recovery_and_date_safety(settings, monkeypatch):
         "consumer.movie_showtimes", movie_id="921", date=DAY.isoformat(), lat=13, lng=80
     )
     browser.page.assert_not_called()
+
+
+def test_two_watches_alternate_after_restart_and_filter_language(settings, monkeypatch):
+    from config import DistrictWatch
+
+    second_day = DAY + timedelta(days=1)
+    second = DistrictWatch(
+        "176735",
+        second_day,
+        "English",
+        "EnglishId",
+        "https://www.district.in/movies/avengers-MV176735",
+    )
+    access = DistrictAccess("fixture-client", 120, "921", DAY, "Chennai", extra=second)
+    target = Target("district", DISTRICT_CONNECTOR, access)
+    settings = replace(settings, targets=(target,))
+    now = datetime(2099, 11, 26, 10, tzinfo=UTC)
+    store = StateStore.open(settings.database)
+    client = Mock()
+    monkeypatch.setattr("adapters.district.DistrictClient", lambda _: client)
+    monkeypatch.setattr("adapters.district.location", lambda *_: {"lat": 13, "lng": 80})
+    client.read.return_value = district_response()
+
+    def poll():
+        return Monitor(
+            settings,
+            store,
+            Mock(),
+            {"district": DistrictAdapter(access)},
+            clock=lambda: now,
+        ).poll(target)
+
+    assert poll().outcome == "ok"
+    assert poll().outcome == "deferred"
+    assert client.read.call_count == 1
+    store = StateStore.open(settings.database)
+    now += timedelta(seconds=120)
+    avengers = district_response(day=second_day)
+    avengers["movie"] = {"id": second.movie_id, "name": "Avengers: Doomsday"}
+    avengers["cinemas"][0]["sessions"] = [
+        {
+            "id": f"show{index}",
+            "format": "3D",
+            "start_time": "2099-11-27T10:00:00+05:30",
+            "language": language,
+            "available_seats": 2,
+        }
+        for index, language in enumerate(("English", "Tamil"))
+    ]
+    client.read.return_value = avengers
+    result = poll()
+    assert len(result.matches) == 1
+    assert "English 3D" in result.matches[0]
+    assert "10:00 AM IST" in result.matches[0]
+    client.read.assert_called_with(
+        "consumer.movie_showtimes",
+        movie_id=second.movie_id,
+        date=second_day.isoformat(),
+        lat=13,
+        lng=80,
+        language_id=second.language_id,
+    )

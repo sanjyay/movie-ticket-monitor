@@ -73,6 +73,7 @@ class ShowTime:
     navigation: str | None = None
     available_seats: int | None = None
     click_url: str | None = None
+    language: str | None = None
 
     def __post_init__(self) -> None:
         if self.starts.utcoffset() is None:
