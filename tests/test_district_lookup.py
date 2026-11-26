@@ -188,3 +188,23 @@ def test_combines_format_time_and_seat_filters():
     assert "7:00 PM IST" in report
     assert report.count("PM IST") == 1
     assert "No showtimes match" in format_results(result, "Chennai", min_seats=11)
+
+
+def test_rejects_district_date_substitution():
+    client = Mock(spec=DistrictClient)
+    client.read.side_effect = [
+        {"places": [{"name": "Chennai", "type": "city", "lat": 13, "lng": 80}]},
+        {"date": "2026-12-16"},
+    ]
+    with pytest.raises(DistrictError, match="No showtimes confirmed for 16-11-2026"):
+        showtimes(client, "Chennai", None, "7", "2026-11-16")
+
+
+@pytest.mark.parametrize("value", ["32:00", "19", "19:60", "19:00Z"])
+def test_rejects_invalid_filter_time(value):
+    from argparse import ArgumentTypeError
+
+    from district_lookup import parse_after
+
+    with pytest.raises(ArgumentTypeError, match="00:00 to 23:59"):
+        parse_after(value)

@@ -165,3 +165,7 @@ The three District tests, Ruff, and mypy passed.
 
 The District CLI now combines screen format, earliest IST start, and minimum
 reported seat filters. The four District tests, Ruff, and mypy passed.
+
+District date edge cases now reject past dates and refuse to display a
+response for a date other than the one requested. The time filter gives
+a clear 24-hour input error. All nine District tests, Ruff, and mypy passed.

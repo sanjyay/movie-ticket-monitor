@@ -260,6 +260,10 @@ def movie_id(client: DistrictClient, title: str, geo: dict[str, object]) -> str:
             ],
             title,
         )
+    if not direct:
+        raise DistrictError(
+            "District did not find that title in its current listings. Check the title or use --movie-id."
+        )
     if len(direct) != 1:
         raise DistrictError(
             "No unique exact movie match. Check the spelling or use --movie-id."
@@ -299,7 +303,13 @@ def showtimes(
     arguments = geo | {"movie_id": identifier}
     if day:
         arguments["date"] = day
-    return client.read("consumer.movie_showtimes", **arguments)
+    result = client.read("consumer.movie_showtimes", **arguments)
+    if day is not None and result.get("date") != day:
+        requested = date.fromisoformat(day).strftime("%d-%m-%Y")
+        raise DistrictError(
+            f"No showtimes confirmed for {requested}. District returned a different or missing date."
+        )
+    return result
 
 
 def number(value: object) -> str:
@@ -318,6 +328,14 @@ def parse_date(value: str) -> date:
             return date.fromisoformat(value)
         except ValueError:
             raise argparse.ArgumentTypeError("use DD-MM-YYYY or YYYY-MM-DD") from None
+
+
+def parse_after(value: str) -> time:
+    if not re.fullmatch(r"(?:[01][0-9]|2[0-3]):[0-5][0-9]", value):
+        raise argparse.ArgumentTypeError(
+            "use a 24-hour time from 00:00 to 23:59, for example 19:00"
+        )
+    return time.fromisoformat(value)
 
 
 def local_start(value: object) -> datetime | None:
@@ -434,7 +452,7 @@ def main() -> int:
     )
     parser.add_argument(
         "--after",
-        type=time.fromisoformat,
+        type=parse_after,
         help="Earliest start in IST, HH:MM (inclusive)",
     )
     parser.add_argument(
@@ -443,8 +461,11 @@ def main() -> int:
     args = parser.parse_args()
     if args.min_seats is not None and args.min_seats < 1:
         parser.error("--min-seats must be at least 1")
-    if args.after is not None and args.after.tzinfo is not None:
-        parser.error("--after must be a local time such as 19:00")
+    if (
+        args.date is not None
+        and args.date < datetime.now(ZoneInfo("Asia/Kolkata")).date()
+    ):
+        parser.error(f"--date {args.date:%d-%m-%Y} is in the past in India")
     city = args.city.strip()
     if not city.isprintable() or not 3 <= len(city) <= 100:
         parser.error("--city must be a city name")
