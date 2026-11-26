@@ -25,7 +25,7 @@ for (const [row, y] of [['A', 0], ['H', 8], ['K', 12]]) {
       if (row !== 'H' || (options.has('stale') && selected.size)) return;
       if (selected.has(id)) selected.delete(id); else selected.add(id);
       button.setAttribute('aria-pressed', String(selected.has(id)));
-      output.dataset.selection = [...selected].join(' ');
+      output.dataset.selection = [...selected, ...(options.has('count') ? ['extra'] : [])].join(' ');
       output.dataset.total = selected.size * (options.has('price') ? 300 : 250);
     });
     if ([0, 1, 4, 5].includes(x)) {

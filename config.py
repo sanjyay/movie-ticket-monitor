@@ -81,7 +81,9 @@ def origin(url: str) -> tuple[str, str | None, int | None]:
     return (
         parts.scheme,
         parts.hostname,
-        parts.port or {"http": 80, "https": 443}.get(parts.scheme),
+        parts.port
+        if parts.port is not None
+        else {"http": 80, "https": 443}.get(parts.scheme),
     )
 
 
@@ -252,7 +254,11 @@ def load_settings(file: Path = Path(".env")) -> Settings:
     database = path("STATE_DB_PATH", "./data/state.db")
     socket = path("CONTROL_SOCKET_PATH", "./runtime/control.sock")
     logs = path("LOG_DIRECTORY", "./logs")
-    for directory in (profile, database.parent, socket.parent, logs):
+    directories = [profile, database.parent, logs]
+    # systemd creates RuntimeDirectory only when the service starts.
+    if socket.parent.exists() or not socket.is_relative_to("/run"):
+        directories.append(socket.parent)
+    for directory in directories:
         ancestor = next(
             candidate
             for candidate in (directory, *directory.parents)
@@ -266,6 +272,12 @@ def load_settings(file: Path = Path(".env")) -> Settings:
         raise ConfigError("STATE_DB_PATH must be a writable file")
     if len(os.fsencode(socket)) >= 108:
         raise ConfigError("CONTROL_SOCKET_PATH is too long")
+    locale = get("BROWSER_LOCALE", "en-IN")
+    display = get("DISPLAY", ":99")
+    if not re.fullmatch(r"[A-Za-z]{2,8}(-[A-Za-z0-9]{1,8})*", locale):
+        raise ConfigError("BROWSER_LOCALE: expected a locale such as en-IN")
+    if not headless and not re.fullmatch(r":[0-9]+(\.[0-9]+)?", display):
+        raise ConfigError("DISPLAY: expected a local display such as :99")
     return Settings(
         targets,
         Preferences(
@@ -293,8 +305,8 @@ def load_settings(file: Path = Path(".env")) -> Settings:
             integer("BROWSER_VIEWPORT_WIDTH", 1920, high=8192),
             integer("BROWSER_VIEWPORT_HEIGHT", 1080, high=8192),
         ),
-        get("BROWSER_LOCALE", "en-IN"),
-        get("DISPLAY", ":99"),
+        locale,
+        display,
         integer("NAVIGATION_TIMEOUT", 30, high=120),
         low,
         high,

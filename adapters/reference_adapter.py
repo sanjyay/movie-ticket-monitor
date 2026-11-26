@@ -5,7 +5,7 @@ from urllib.parse import urljoin
 
 from playwright.sync_api import Error, Locator, Page
 
-from config import origin
+from config import checked_url, origin
 from exceptions import FailureKind, SelectionError, SiteError
 from models import (
     Auditorium,
@@ -57,7 +57,7 @@ class ReferenceAdapter:
     readonly_seat_map = True
 
     def __init__(self, url: str):
-        self.url = url
+        self.url = checked_url(url, "reference target", fixture=True)
 
     def navigate(self, page: Page, url: str) -> None:
         if origin(url) != origin(self.url):
@@ -108,7 +108,10 @@ class ReferenceAdapter:
         root = self.ready(page, "listing")
         try:
             shows = []
-            for node in root.locator("[data-show]").all():
+            nodes = root.locator("[data-show]")
+            if nodes.count() > 1000:
+                raise ValueError("fixture listing exceeds the supported scope")
+            for node in nodes.all():
                 link = node.get_attribute("data-map")
                 shows.append(
                     ShowTime(
@@ -134,6 +137,10 @@ class ReferenceAdapter:
         self.navigate(page, show.navigation)
         root = self.ready(page, "seatmap")
         try:
+            seat_nodes = root.locator("[data-seat]")
+            edge_nodes = root.locator("[data-from][data-to]")
+            if seat_nodes.count() > 2000 or edge_nodes.count() > 5000:
+                raise ValueError("fixture auditorium exceeds the supported scope")
             seats = tuple(
                 Seat(
                     identifier(attr(node, "seat")),
@@ -146,13 +153,13 @@ class ReferenceAdapter:
                     attr(node, "category"),
                     price(node),
                 )
-                for node in root.locator("[data-seat]").all()
+                for node in seat_nodes.all()
             )
             edges = frozenset(
                 frozenset(
                     (identifier(attr(node, "from")), identifier(attr(node, "to")))
                 )
-                for node in root.locator("[data-from][data-to]").all()
+                for node in edge_nodes.all()
             )
             if attr(root, "show") != show.id:
                 raise ValueError("wrong show")

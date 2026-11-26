@@ -3,7 +3,7 @@ import sqlite3
 import pytest
 
 from models import MonitorState
-from state_store import Observation, StateStore
+from state_store import SCHEMA, Observation, StateStore
 
 
 def test_migration_transaction_and_restart(settings):
@@ -17,7 +17,7 @@ def test_migration_transaction_and_restart(settings):
     store.defer("reference", 150)
     assert store.begin_checkout("reference", "one", 100, 500)
     with store.connect() as db:
-        assert db.execute("PRAGMA user_version").fetchone()[0] == 1
+        assert db.execute("PRAGMA user_version").fetchone()[0] == 2
         assert db.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
     store = StateStore.open(settings.database)
     store.startup(110)
@@ -64,3 +64,17 @@ def test_corruption_and_busy_writer(settings):
     settings.database.write_bytes(b"invalid database")
     with pytest.raises(sqlite3.DatabaseError):
         StateStore.open(settings.database)
+
+
+def test_upgrade_existing_v1_preserves_guards(settings):
+    with sqlite3.connect(settings.database) as old:
+        old.executescript(SCHEMA + "PRAGMA user_version=1;")
+        old.execute(
+            "INSERT INTO providers(name,due,blocked) VALUES('reference',400,'session_required')"
+        )
+    settings.database.chmod(0o600)
+    store = StateStore.open(settings.database)
+    assert store.provider("reference").due == 400
+    assert store.provider("reference").blocked == "session_required"
+    with store.connect() as db:
+        assert db.execute("PRAGMA user_version").fetchone()[0] == 2

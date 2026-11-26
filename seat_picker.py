@@ -1,7 +1,6 @@
 from collections import defaultdict
 from decimal import Decimal
 from itertools import pairwise
-from math import isfinite
 
 from config import Preferences
 from models import Auditorium, Price, Seat, SeatBlock
@@ -13,7 +12,7 @@ def rank_blocks(auditorium: Auditorium, prefs: Preferences) -> list[SeatBlock]:
         not auditorium.geometry_complete
         or not seats
         or len({seat.id for seat in seats}) != len(seats)
-        or any(not isfinite(seat.x) or not isfinite(seat.y) for seat in seats)
+        or any(not (-1e6 <= seat.x <= 1e6 and -1e6 <= seat.y <= 1e6) for seat in seats)
     ):
         return []
     left, right = min(s.x for s in seats), max(s.x for s in seats)
@@ -41,9 +40,9 @@ def rank_blocks(auditorium: Auditorium, prefs: Preferences) -> list[SeatBlock]:
             prices = [s.price for s in group if s.price is not None]
             total = None
             if len(prices) == len(group) and len({p.currency for p in prices}) == 1:
-                total = Price(
-                    sum((p.amount for p in prices), Decimal(0)), prices[0].currency
-                )
+                amount = sum((p.amount for p in prices), Decimal(0))
+                if amount <= 100_000_000_000:
+                    total = Price(amount, prices[0].currency)
             maximum = prefs.maximum
             if maximum and any(
                 s.price is None

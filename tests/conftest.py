@@ -77,3 +77,15 @@ def browser_settings(settings, site, monkeypatch):
     return replace(
         settings, targets=(Target("reference", site[0] + "/showtimes.html"),), timeout=1
     )
+
+
+class Response:
+    def __init__(self, status, headers=None):
+        self.status_code = status
+        self.headers = headers or {}
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        return False

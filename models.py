@@ -51,7 +51,8 @@ class Price:
         if (
             not self.amount.is_finite()
             or self.amount < 0
-            or self.amount > 1_000_000_000
+            or self.amount > 100_000_000_000
+            or int(self.amount.as_tuple().exponent) < -6
             or len(self.currency) != 3
             or not self.currency.isascii()
             or not self.currency.isalpha()

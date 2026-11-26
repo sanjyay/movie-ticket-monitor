@@ -51,6 +51,41 @@ CREATE TABLE IF NOT EXISTS history(
 CREATE INDEX IF NOT EXISTS history_created ON history(created);
 """
 
+MIGRATE_V2 = """
+ALTER TABLE observations ADD COLUMN seen REAL NOT NULL DEFAULT 0;
+CREATE TRIGGER IF NOT EXISTS bound_pending_events AFTER INSERT ON events
+WHEN (SELECT count(*) FROM events WHERE result='pending') > 5000
+BEGIN
+    UPDATE events SET result='dropped' WHERE id=(
+        SELECT id FROM events WHERE result='pending'
+        ORDER BY (title != 'Movie Tickets Available'), id LIMIT 1
+    );
+END;
+
+"""
+
+
+def migrate(db: sqlite3.Connection) -> None:
+    # Serialize version inspection with the migration, including concurrent CLI readers.
+    db.execute("BEGIN IMMEDIATE")
+    version = db.execute("PRAGMA user_version").fetchone()[0]
+    if version not in {0, 1, 2}:
+        raise sqlite3.DatabaseError("unsupported state schema version")
+    statements = []
+    if version == 0:
+        statements.append(SCHEMA)
+    if version < 2:
+        statements.append(MIGRATE_V2)
+    for migration in statements:
+        statement = ""
+        for line in migration.splitlines():
+            statement += line + "\n"
+            if sqlite3.complete_statement(statement):
+                db.execute(statement)
+                statement = ""
+    if statements:
+        db.execute("PRAGMA user_version=2")
+
 
 @dataclass(frozen=True)
 class ProviderState:
@@ -89,14 +124,10 @@ class StateStore:
         if self.path.stat().st_mode & 0o077:
             raise PermissionError("state file must be private")
         with self.connect() as db:
-            version = db.execute("PRAGMA user_version").fetchone()[0]
-            if version == 0:
+            if db.execute("PRAGMA journal_mode").fetchone()[0] != "wal":
                 db.execute("PRAGMA journal_mode=WAL")
-                db.executescript(
-                    "BEGIN IMMEDIATE;\n" + SCHEMA + "\nPRAGMA user_version=1; COMMIT;"
-                )
-            elif version != 1:
-                raise sqlite3.DatabaseError("unsupported state schema version")
+            if db.execute("PRAGMA user_version").fetchone()[0] != 2:
+                migrate(db)
             if db.execute("PRAGMA quick_check").fetchone()[0] != "ok":
                 raise sqlite3.DatabaseError("state database failed integrity check")
 
@@ -227,7 +258,7 @@ class StateStore:
                         now,
                         "Movie Tickets Available",
                         item.alert,
-                        item.starts,
+                        min(item.starts, now + 86400),
                         name,
                         item.id,
                     )
@@ -236,10 +267,18 @@ class StateStore:
                 if not eligible:
                     self.expire_show(db, name, item.id)
                 db.execute(
-                    """INSERT INTO observations VALUES(?,?,?,?,?,?)
+                    """INSERT INTO observations VALUES(?,?,?,?,?,?,?)
                     ON CONFLICT(provider,show_id) DO UPDATE SET starts=excluded.starts,
-                    available=excluded.available,eligible=excluded.eligible,last_alert=excluded.last_alert""",
-                    (name, item.id, item.starts, item.available, eligible, last_alert),
+                    available=excluded.available,eligible=excluded.eligible,last_alert=excluded.last_alert,seen=excluded.seen""",
+                    (
+                        name,
+                        item.id,
+                        item.starts,
+                        item.available,
+                        eligible,
+                        last_alert,
+                        now,
+                    ),
                 )
             db.execute(
                 """INSERT INTO providers(name,due,last_success,success_count,latency) VALUES(?,?,?,1,?)
@@ -318,7 +357,7 @@ class StateStore:
             )
             row = db.execute(
                 """SELECT id,title,message,attempts FROM events WHERE result='pending'
-                AND due<=? ORDER BY due,id LIMIT 1""",
+                AND due<=? ORDER BY (title='Movie Tickets Available'),due,id LIMIT 1""",
                 (now,),
             ).fetchone()
             return NotificationEvent(*row) if row else None
@@ -432,6 +471,10 @@ class StateStore:
                 "UPDATE checkout SET state='review' WHERE id=1 AND state!='review'"
             ).rowcount
             if changed:
+                db.execute(
+                    "UPDATE events SET result='expired' WHERE result='pending' "
+                    "AND title IN ('Checkout ready','Tickets Held - Complete Payment')"
+                )
                 self.enqueue(
                     db,
                     now,
@@ -470,7 +513,7 @@ class StateStore:
             result["checkout"] = dict(checkout) if checkout else None
             result["notification_degraded"] = bool(
                 db.execute(
-                    "SELECT EXISTS(SELECT 1 FROM events WHERE result IN ('failed','exhausted') "
+                    "SELECT EXISTS(SELECT 1 FROM events WHERE result IN ('failed','exhausted','dropped') "
                     "AND due > coalesce((SELECT max(due) FROM events WHERE result='delivered'),0))"
                 ).fetchone()[0]
             )
@@ -479,8 +522,15 @@ class StateStore:
     def maintain(self, now: float, retention_days: int, report_hours: int) -> None:
         cutoff = now - retention_days * 86400
         with self.connect() as db:
+            db.execute(
+                "UPDATE events SET result='expired' WHERE result='pending' AND expires<=?",
+                (now,),
+            )
             db.execute("DELETE FROM history WHERE created<?", (cutoff,))
-            db.execute("DELETE FROM observations WHERE starts<?", (cutoff,))
+            db.execute(
+                "DELETE FROM observations WHERE starts<? OR (available=0 AND seen<?)",
+                (cutoff, cutoff),
+            )
             db.execute("DELETE FROM checkout_identity WHERE starts<?", (cutoff,))
             db.execute(
                 "DELETE FROM events WHERE result!='pending' AND created<?", (cutoff,)
