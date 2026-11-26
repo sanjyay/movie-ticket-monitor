@@ -210,3 +210,8 @@ On Ubuntu, the labeled District link test was accepted by private ntfy
 with HTTP 200. The authenticated recipient feed contained the exact public
 Dune link with `fromdate=2026-12-16`. The scheduled monitor remained inactive
 and disabled. Tapping the notification on the phone is still to be confirmed.
+
+The owner confirmed the ntfy tap opened the District listings on the phone.
+Follow-up checks found no documented unattended polling interval on District's
+developer site. The Ubuntu monitor remains inactive and disabled, and the
+private ntfy HTTPS health endpoint returned healthy.
