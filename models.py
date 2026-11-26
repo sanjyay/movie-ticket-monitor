@@ -72,6 +72,7 @@ class ShowTime:
     price: Price | None
     navigation: str | None = None
     available_seats: int | None = None
+    click_url: str | None = None
 
     def __post_init__(self) -> None:
         if self.starts.utcoffset() is None:
@@ -125,3 +126,4 @@ class NotificationEvent:
     title: str
     message: str
     attempts: int
+    click_url: str | None = None

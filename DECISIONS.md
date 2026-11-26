@@ -38,3 +38,7 @@
 - Private notifications use a pinned ntfy container bound to loopback and a
   separate tailnet HTTPS port. Publisher and phone accounts have separate,
   narrow topic ACLs.
+
+- District notifications carry a validated public movie page and the confirmed
+  date. The outbox keeps the URL with its original show, even across a restart
+  or a configuration change. Session, checkout and payment URLs are excluded.

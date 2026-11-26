@@ -15,6 +15,7 @@ from monitor import Monitor
 from notifier import dispatch
 from state_store import StateStore
 
+PAGE = "https://www.district.in/movies/example-feature-movie-tickets-in-chennai-MV921"
 DAY = date(2099, 11, 26)
 START = "2099-11-26T19:45:00+05:30"
 
@@ -60,13 +61,18 @@ def test_scheduled_district_needs_a_provider_client_and_cadence(settings, monkey
     monkeypatch.setenv("DISTRICT_APPROVED_MIN_INTERVAL_SECONDS", "180")
     monkeypatch.setenv("DISTRICT_MOVIE_ID", "921")
     monkeypatch.setenv("SHOW_DATE_FILTERS", DAY.isoformat())
+    monkeypatch.setenv("DISTRICT_MOVIE_PAGE_URL", PAGE)
     adapter = create_adapter(load_settings().targets[0])
     assert isinstance(adapter, DistrictAdapter)
     assert adapter.minimum_interval == 180
+    assert adapter.access.movie_link == f"{PAGE}?fromdate={DAY}"
 
 
 def test_district_alert_restart_recovery_and_date_safety(settings, monkeypatch):
-    access = DistrictAccess("fixture-client", 120, "921", DAY, "Chennai")
+    click = f"{PAGE}?fromdate={DAY}"
+    access = DistrictAccess(
+        "fixture-client", 120, "921", DAY, "Chennai", movie_link=click
+    )
     target = Target("district", DISTRICT_CONNECTOR, access)
     config = replace(
         settings,
@@ -78,6 +84,7 @@ def test_district_alert_restart_recovery_and_date_safety(settings, monkeypatch):
 
     def push(session, url, **kwargs):
         assert url == config.topic
+        assert kwargs["headers"]["Click"] == click
         deliveries.append(kwargs["data"])
         return Response(200)
 
@@ -109,8 +116,8 @@ def test_district_alert_restart_recovery_and_date_safety(settings, monkeypatch):
     assert (
         event is not None and "Reported seats left: 2 (may be apart)" in event.message
     )
-    assert dispatch(store, config, now.timestamp())
     store = StateStore.open(config.database)
+    assert dispatch(store, config, now.timestamp())
     now += timedelta(seconds=120)
     assert len(poll().matches) == 1
     assert store.next_event(now.timestamp()) is None
@@ -139,6 +146,7 @@ def test_district_alert_restart_recovery_and_date_safety(settings, monkeypatch):
     assert dispatch(store, config, now.timestamp())
     assert len(deliveries) == 2
     assert b"Reported seats left: 2" in deliveries[0]
+    assert b"26-11-2099, 7:45 PM IST" in deliveries[0]
     assert b"Reported seats left: 3" in deliveries[1]
 
     client.start.assert_called_with("fixture-client")

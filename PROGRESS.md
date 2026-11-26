@@ -193,3 +193,15 @@ phone subscription is required to confirm delivery. The District developer
 reply is needed before enabling live monitoring. Once that is configured,
 install the updated monitor release, verify its live startup and restart,
 and schedule a reboot test separately.
+
+### Tap-to-open District alerts
+
+The observed District showtime response had no public URL for an individual
+screening. The public Chennai Dune movie page with the selected date returned
+HTTP 200. A scheduled District alert can now store that kind of URL with the
+outbox event, and sends it in ntfy's Click header. The alert includes the
+specific cinema, date, IST start time, format, and seats reported. The v3
+migration retains existing v2 events. The full suite passed **65 tests**;
+Ruff and mypy also passed. A labeled link test can run without starting the
+monitor. Live scheduled access and opening the alert on the phone remain
+separate checks.

@@ -82,6 +82,7 @@ def district_listing(response: dict[str, object], access: DistrictAccess) -> Lis
                         else Availability.SOLD_OUT,
                         price=upper_price(entry.get("max_price")),
                         available_seats=count,
+                        click_url=access.movie_link,
                     )
                 )
         # One response does not establish that all languages or venues were listed.

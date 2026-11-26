@@ -9,6 +9,7 @@ from time import time
 from adapters.target_site import create_adapter
 from browser_manager import BrowserManager, exclusive_lock
 from config import load_settings
+from district_links import district_movie_link
 from exceptions import ConfigError, ProfileBusy, SiteError
 from health import evaluate, exit_code
 from models import NotificationEvent
@@ -32,7 +33,18 @@ def main() -> int:
         "metrics",
     ):
         actions.add_argument(f"--{action}", action="store_true")
+    parser.add_argument(
+        "--district-link", help="Public District movie page for a one-time test alert"
+    )
     args = parser.parse_args()
+    link = None
+    if args.district_link:
+        if not args.test_alert:
+            parser.error("--district-link requires --test-alert")
+        try:
+            link = district_movie_link(args.district_link)
+        except ValueError:
+            parser.error("--district-link must be a public HTTPS District movie page")
     try:
         settings = load_settings(args.env_file)
         adapters = {
@@ -47,9 +59,14 @@ def main() -> int:
         if args.test_alert:
             event = NotificationEvent(
                 0,
-                "Movie monitor test alert",
-                "This is a test. No tickets were checked.",
+                "District link test" if link else "Movie monitor test alert",
+                (
+                    "Tap to open the District movie page. This is a test; no seats are held."
+                    if link
+                    else "This is a test. No tickets were checked."
+                ),
                 0,
+                link,
             )
             alarm = Alarm()
             alarm.start(settings, event.title, event.message)

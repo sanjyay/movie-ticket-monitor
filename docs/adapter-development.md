@@ -109,3 +109,20 @@ from that result. Missing shows are not treated as sold out. A confirmed
 drop below your seat count or sellout ends eligibility. If it later meets
 your criteria, it may alert again subject to the normal cooldown. Health and
 access alerts remain distinct from ticket alerts.
+
+### Links in District alerts
+
+Copy the public District movie listing for the correct city to
+`DISTRICT_MOVIE_PAGE_URL`. The movie ID at the end of its path must match
+`DISTRICT_MOVIE_ID`. The monitor applies the confirmed show date via District's
+public `fromdate` parameter and saves the URL with that notification so a later
+configuration change cannot redirect an already queued alert.
+
+District's observed showtime result did not include a public link to the
+individual screening. The tap opens the movie listings, and the message gives
+the exact cinema, date, time in IST, format, and reported seat count. Select
+the show and seats in District. No seat is held by the alert.
+
+For a one-time phone check, run `main.py --test-alert --district-link URL` with
+the ntfy credentials configured. This sends a labeled test only. It never
+polls District. Only public HTTPS District movie page URLs are accepted.

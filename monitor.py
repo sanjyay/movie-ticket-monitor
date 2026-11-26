@@ -10,7 +10,7 @@ from adapters.base import BookingSiteAdapter
 from adapters.district import DistrictAdapter
 from browser_manager import BrowserManager
 from checkout import assist
-from config import Preferences, Settings, Target
+from config import INDIA_TIME, Preferences, Settings, Target
 from exceptions import INTERVENTION, FailureKind, SiteError
 from models import Availability, ShowTime
 from retry import retry_deadline
@@ -89,9 +89,18 @@ def describe(show: ShowTime, prefs: Preferences) -> str:
         seats = f"\nReported seats left: {show.available_seats} (may be apart)"
         if show.price:
             price = f"up to {price}"
+    start = local.strftime("%Y-%m-%d %H:%M %Z")
+    link_instruction = ""
+    if show.available_seats is not None:
+        local = show.starts.astimezone(INDIA_TIME)
+        start = f"{local:%d-%m-%Y}, {local.strftime('%I:%M %p').lstrip('0')} IST"
+        if show.click_url:
+            link_instruction = (
+                "\nTap to open the District movie page and select this cinema and time."
+            )
     return (
         f"Movie: {show.movie.title}\nVenue: {show.venue.name}\nFormat: {show.format}\n"
-        f"Showtime: {local:%Y-%m-%d %H:%M %Z}\nTicket price: {price}{seats}"
+        f"Showtime: {start}\nTicket price: {price}{seats}{link_instruction}"
     )
 
 
@@ -184,6 +193,7 @@ class Monitor:
                             show.starts.timestamp(),
                             show.availability == Availability.AVAILABLE,
                             messages.get(show.id),
+                            show.click_url,
                         )
                         for show in listing.shows
                     ],

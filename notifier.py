@@ -8,6 +8,7 @@ from time import monotonic
 import requests
 
 from config import Settings
+from district_links import district_movie_link
 from models import NotificationEvent
 from retry import retry_deadline
 from state_store import StateStore
@@ -33,6 +34,11 @@ def publish(settings: Settings, event: NotificationEvent, now: float) -> Deliver
         headers["Authorization"] = f"Bearer {settings.token}"
     if settings.remote_url:
         headers["Click"] = settings.remote_url
+    if event.click_url:
+        try:
+            headers["Click"] = district_movie_link(event.click_url)
+        except ValueError:
+            LOG.warning("Ignoring an invalid notification movie link.")
     try:
         with requests.Session() as session:
             session.trust_env = False  # Do not pick up proxies or netrc credentials.

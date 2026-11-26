@@ -10,6 +10,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from dotenv import dotenv_values
 
+from district_links import district_movie_link
 from exceptions import ConfigError
 from models import Price
 
@@ -25,6 +26,7 @@ class DistrictAccess:
     day: date
     city: str
     timezone: ZoneInfo = INDIA_TIME
+    movie_link: str | None = None
 
 
 @dataclass(frozen=True)
@@ -269,7 +271,19 @@ def load_settings(file: Path = Path(".env")) -> Settings:
             raise ConfigError(
                 "District needs one SHOW_DATE_FILTERS date, a numeric DISTRICT_MOVIE_ID, and a city."
             )
-        access = DistrictAccess(client_id, minimum, movie_id, dates[0], city)
+        movie_link = None
+        if raw_link := get("DISTRICT_MOVIE_PAGE_URL"):
+            try:
+                movie_link = district_movie_link(
+                    raw_link, movie_id=movie_id, day=dates[0]
+                )
+            except ValueError:
+                raise ConfigError(
+                    "DISTRICT_MOVIE_PAGE_URL must be a public District movie page for DISTRICT_MOVIE_ID."
+                ) from None
+        access = DistrictAccess(
+            client_id, minimum, movie_id, dates[0], city, movie_link=movie_link
+        )
         if any(
             target.provider == "district" and target.url != DISTRICT_CONNECTOR
             for target in targets

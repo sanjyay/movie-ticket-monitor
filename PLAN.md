@@ -59,3 +59,7 @@ remains unresolved. The command does not run as part of either provider adapter.
 The District scheduling path is ready for provider confirmation. It uses a
 pre-approved client ID and cadence, checks one movie/date, and reaches the
 existing retry, SQLite, and ntfy pipeline without opening a browser.
+
+District alerts can open a configured public movie page, with the verified
+date and exact cinema/time in the message. Use this fallback unless District
+provides a stable public URL for an individual screening.

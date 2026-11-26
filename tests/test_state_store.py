@@ -3,7 +3,7 @@ import sqlite3
 import pytest
 
 from models import MonitorState
-from state_store import SCHEMA, Observation, StateStore
+from state_store import MIGRATE_V2, SCHEMA, SCHEMA_VERSION, Observation, StateStore
 
 
 def test_migration_transaction_and_restart(settings):
@@ -17,7 +17,7 @@ def test_migration_transaction_and_restart(settings):
     store.defer("reference", 150)
     assert store.begin_checkout("reference", "one", 100, 500)
     with store.connect() as db:
-        assert db.execute("PRAGMA user_version").fetchone()[0] == 2
+        assert db.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION
         assert db.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
     store = StateStore.open(settings.database)
     store.startup(110)
@@ -77,4 +77,17 @@ def test_upgrade_existing_v1_preserves_guards(settings):
     assert store.provider("reference").due == 400
     assert store.provider("reference").blocked == "session_required"
     with store.connect() as db:
-        assert db.execute("PRAGMA user_version").fetchone()[0] == 2
+        assert db.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION
+
+
+def test_upgrade_v2_preserves_queued_events(settings):
+    with sqlite3.connect(settings.database) as old:
+        old.executescript(SCHEMA + MIGRATE_V2 + "PRAGMA user_version=2;")
+        old.execute(
+            "INSERT INTO events(title,message,created,due,expires) VALUES ('old','pending',1,2,100)"
+        )
+    settings.database.chmod(0o600)
+    event = StateStore.open(settings.database).next_event(10)
+    assert event is not None
+    assert event.title == "old"
+    assert event.click_url is None

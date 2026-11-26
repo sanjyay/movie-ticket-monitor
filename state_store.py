@@ -8,6 +8,8 @@ from typing import Self
 
 from models import MonitorState, NotificationEvent
 
+SCHEMA_VERSION = 3
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS providers(
     name TEXT PRIMARY KEY, due REAL NOT NULL DEFAULT 0, blocked TEXT,
@@ -69,13 +71,15 @@ def migrate(db: sqlite3.Connection) -> None:
     # Serialize version inspection with the migration, including concurrent CLI readers.
     db.execute("BEGIN IMMEDIATE")
     version = db.execute("PRAGMA user_version").fetchone()[0]
-    if version not in {0, 1, 2}:
+    if not 0 <= version <= SCHEMA_VERSION:
         raise sqlite3.DatabaseError("unsupported state schema version")
     statements = []
     if version == 0:
         statements.append(SCHEMA)
     if version < 2:
         statements.append(MIGRATE_V2)
+    if version < 3:
+        statements.append("ALTER TABLE events ADD COLUMN click_url TEXT;")
     for migration in statements:
         statement = ""
         for line in migration.splitlines():
@@ -84,7 +88,7 @@ def migrate(db: sqlite3.Connection) -> None:
                 db.execute(statement)
                 statement = ""
     if statements:
-        db.execute("PRAGMA user_version=2")
+        db.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
 
 
 @dataclass(frozen=True)
@@ -100,6 +104,7 @@ class Observation:
     starts: float
     available: bool
     alert: str | None
+    click_url: str | None = None
 
 
 def private_dir(path: Path) -> None:
@@ -126,7 +131,7 @@ class StateStore:
         with self.connect() as db:
             if db.execute("PRAGMA journal_mode").fetchone()[0] != "wal":
                 db.execute("PRAGMA journal_mode=WAL")
-            if db.execute("PRAGMA user_version").fetchone()[0] != 2:
+            if db.execute("PRAGMA user_version").fetchone()[0] != SCHEMA_VERSION:
                 migrate(db)
             if db.execute("PRAGMA quick_check").fetchone()[0] != "ok":
                 raise sqlite3.DatabaseError("state database failed integrity check")
@@ -203,11 +208,12 @@ class StateStore:
         expires: float,
         provider: str | None = None,
         show_id: str | None = None,
+        click_url: str | None = None,
     ) -> None:
         db.execute(
-            """INSERT INTO events(provider,show_id,title,message,created,due,expires)
-            VALUES(?,?,?,?,?,?,?)""",
-            (provider, show_id, title, message, now, now, expires),
+            """INSERT INTO events(provider,show_id,title,message,created,due,expires,click_url)
+            VALUES(?,?,?,?,?,?,?,?)""",
+            (provider, show_id, title, message, now, now, expires, click_url),
         )
 
     def success(
@@ -261,6 +267,7 @@ class StateStore:
                         min(item.starts, now + 86400),
                         name,
                         item.id,
+                        item.click_url,
                     )
                     last_alert = now
                     alerts += 1
@@ -356,7 +363,7 @@ class StateStore:
                 (now,),
             )
             row = db.execute(
-                """SELECT id,title,message,attempts FROM events WHERE result='pending'
+                """SELECT id,title,message,attempts,click_url FROM events WHERE result='pending'
                 AND due<=? ORDER BY (title='Movie Tickets Available'),due,id LIMIT 1""",
                 (now,),
             ).fetchone()

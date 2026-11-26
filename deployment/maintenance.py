@@ -10,7 +10,7 @@ from time import monotonic
 
 from browser_manager import exclusive_lock
 from exceptions import ProfileBusy
-from state_store import migrate, private_dir
+from state_store import SCHEMA_VERSION, migrate, private_dir
 
 
 def copy_database(source: Path, target: Path) -> None:
@@ -20,7 +20,11 @@ def copy_database(source: Path, target: Path) -> None:
         ) as reader,
         closing(sqlite3.connect(target, timeout=2)) as writer,
     ):
-        if reader.execute("PRAGMA user_version").fetchone()[0] not in {1, 2}:
+        if (
+            not 1
+            <= reader.execute("PRAGMA user_version").fetchone()[0]
+            <= SCHEMA_VERSION
+        ):
             raise sqlite3.DatabaseError("unsupported schema")
         deadline = monotonic() + 30
 
