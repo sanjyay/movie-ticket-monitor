@@ -153,3 +153,8 @@ returned showtimes, INR price ranges, and reported seats left. The exact title
 was found through the movie feed after District's keyword search returned
 other titles. No reservation or notification was made. The full local suite
 passed all **46 tests** under Xvfb. Ruff lint and formatting and mypy passed.
+
+The Ubuntu server checkout was updated to `75bbe2c`. A second live
+read-only lookup through its already installed Python environment returned
+Chennai showtimes, prices, and seat counts. The systemd monitor stayed
+inactive and disabled.
