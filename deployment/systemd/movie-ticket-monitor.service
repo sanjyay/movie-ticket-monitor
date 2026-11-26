@@ -1,0 +1,29 @@
+[Unit]
+Description=Movie ticket availability monitor
+Wants=network-online.target
+After=network-online.target movie-ticket-display.service
+BindsTo=movie-ticket-display.service
+PartOf=movie-ticket-display.service
+StartLimitIntervalSec=300
+StartLimitBurst=5
+
+[Service]
+Type=simple
+User=movie-ticket
+Group=movie-ticket
+UMask=0077
+Environment=HOME=/var/lib/movie-ticket-monitor
+Environment=XAUTHORITY=/run/movie-ticket-display/Xauthority
+Environment=PLAYWRIGHT_BROWSERS_PATH=/opt/movie-ticket-monitor/current/.venv/browsers
+Environment=PYTHONDONTWRITEBYTECODE=1
+WorkingDirectory=/opt/movie-ticket-monitor/current
+RuntimeDirectory=movie-ticket-monitor
+RuntimeDirectoryMode=0700
+ExecStartPre=/usr/bin/bash /opt/movie-ticket-monitor/current/deployment/display.sh --wait
+ExecStart=/opt/movie-ticket-monitor/current/.venv/bin/python /opt/movie-ticket-monitor/current/main.py --env-file /etc/movie-ticket-monitor/.env
+Restart=on-failure
+RestartSec=10
+TimeoutStopSec=150
+
+[Install]
+WantedBy=multi-user.target

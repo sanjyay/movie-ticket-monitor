@@ -1,44 +1,92 @@
 # Movie ticket monitor
 
-Repository preparation is in place; the application has not been implemented yet.
-No application entry point, dependency list, or service is currently available.
+A self-hosted Python service for checking showtime availability and sending ntfy
+alerts. The current release runs end to end with a loopback booking simulator.
+Support for BookMyShow and District is gated on permitted access and verified
+site behavior. See the [provider integration requirements](docs/adapter-development.md).
 
-## Development
-
-Development runs on Arch Linux / Omarchy. Production will run on a separate
-Ubuntu server. Keep Python code portable: use `pathlib`, configurable paths,
-and standard Python interfaces rather than distribution-specific shell commands.
-Keep Ubuntu package installation commands exclusively in `scripts/deploy/`.
-
-Use a project-local environment, without `sudo` or global package installation:
-
-```sh
-python3 -m venv .venv
-.venv/bin/python --version
+```mermaid
+flowchart LR
+    Site["Local booking fixture"] --> Browser["Sandboxed Chromium"]
+    Browser --> Monitor["Adapter and scheduler"]
+    Monitor --> DB[("SQLite state and outbox")]
+    DB --> Worker["Notification worker"]
+    Worker --> Ntfy["Private ntfy topic"]
+    Control["Owner-only Unix socket"] --> Monitor
+    Desktop["Private VNC over SSH"] --> Browser
 ```
 
-Add dependency installation and application/test commands here when those exist.
-Do not change the laptop's system services or global configuration. Never run
-Ubuntu deployment scripts on the laptop. Production access and changes require
-explicit authorization.
+## Run locally
 
-Automated integration tests must use sanitized local HTML under `tests/fixtures/`;
-they must not depend on live ticket websites, production data, or authenticated
-browser profiles. See [the fixture policy](tests/fixtures/README.md).
+Use Python 3.12 or newer on the development machine. Install dependencies and
+Chromium in the project virtual environment. Playwright uses an Ubuntu fallback
+build on Arch. Browser launch was tested separately from production packaging.
 
-## Deployment
+```sh
+python3.12 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt -r requirements-dev.txt
+export PLAYWRIGHT_BROWSERS_PATH="$PWD/.venv/browsers"
+.venv/bin/python -m playwright install chromium
+xvfb-run -a .venv/bin/python -m pytest
+.venv/bin/ruff check .
+.venv/bin/ruff format --check .
+.venv/bin/mypy
+```
 
-See [the Ubuntu deployment handoff](docs/DEPLOYMENT.md). Local validation and
-Ubuntu validation are separate gates. This repository is **not deployment-ready**
-until the application and the required checks described there exist and pass.
+The headed checkout cases require Xvfb or a private test display. Run tests with
+disposable browser profiles and databases. The tests use local HTML, and mock
+ntfy. Ubuntu-specific package installation lives under `deployment/`.
 
-## GitHub and private files
+To try it locally, copy [.env.example](.env.example) to `.env` with mode 0600,
+set `HEADLESS=true`, then use two terminals from the project directory.
 
-Keep credentials, browser profiles, databases, logs, and environment files out of
-Git. `.env.example` contains placeholders only. `.gitignore` is a safeguard, not
-a secret scanner: inspect staged changes before every commit. Git ignores do not
-remove files that were already tracked.
+```sh
+.venv/bin/python -m http.server 8765 --bind 127.0.0.1 --directory tests/fixtures
+```
 
-No GitHub remote is configured by this preparation. Once a destination is chosen,
-review the files, create a commit, and push to that repository. Do not place tokens
-in remote URLs. Deploy a recorded commit, rather than an unspecified branch tip.
+```sh
+export PLAYWRIGHT_BROWSERS_PATH="$PWD/.venv/browsers"
+.venv/bin/python main.py --check-config
+.venv/bin/python main.py --dry-run
+```
+
+The dry run reports the example show and the best seat groups. It sends no alert
+and respects persisted pauses and retry deadlines. The currently allowed fixture
+target is a literal loopback address. Its browser requests stay on that origin.
+`--once` checks listings without reading seat maps. Consecutive diagnostic
+commands honor the configured minimum polling delay. Closing the fixture
+server leaves state in the ignored local runtime directories.
+
+## Configure and operate
+
+- The environment overrides dotenv values. Set `MOVIE_FILTERS`,
+  `VENUE_FILTERS`, `FORMAT_FILTERS`, and `SHOW_DATE_FILTERS` as ordered
+  comma-separated preferences. Matching ignores case and extra whitespace.
+  An empty list allows any value. Dates refer to the actual calendar date at
+  the venue, including in a window that crosses midnight.
+- Set `MAX_TICKET_PRICE` and `TICKET_CURRENCY` to require a verified price
+  per seat. `SEAT_COUNT`, row ratio, scoring weights, and restricted-seat
+  policy control seat ranking. Seat maps must confirm physical adjacency.
+- Keep `MONITOR_ONLY=true` for read-only operation. Checkout is available
+  only in the simulator with `MONITOR_ONLY=false`,
+  `ENABLE_CHECKOUT_ASSISTANCE=true`, `HEADLESS=false`, a private HTTPS
+  `REMOTE_ACCESS_URL`, and `STOP_AFTER_CHECKOUT=true`. There is no payment
+  interaction. `MAX_SELECTION_RETRIES` bounds read-only revalidation.
+- Set `NTFY_TOPIC_URL` to your private HTTPS topic and set
+  `NTFY_ACCESS_TOKEN` to a restricted publishing token. Configure your phone
+  to subscribe with its own authorized credentials. Check notification
+  permissions, background activity, and urgent alert settings. Run
+  `.venv/bin/python main.py --test-alert` to send one real labelled push.
+  HTTP acceptance and phone delivery are separate checks. [ntfy publishing guide](https://docs.ntfy.sh/publish/).
+- `.venv/bin/python main.py` starts the service. Use `--status`, `--health`
+  and `--metrics` to inspect it. `python control.py` supports `status`,
+  `pause [provider]`, `resume [provider]`, `acknowledge`, `reload-config`,
+  `review-checkout`, `abort-checkout`, and `stop`. Use the same venv and
+  config file for the service and its controls.
+
+See the [Ubuntu handoff](docs/DEPLOYMENT.md) for installation, session
+initialization, Tailscale and mobile access, systemd commands, backup, and
+rollback. See [architecture and operations](docs/architecture.md) for retry,
+recovery, and control semantics, and [progress](PROGRESS.md) for actual results.
+
+This is a private repository. A distribution license has not been selected.

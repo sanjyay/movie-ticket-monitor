@@ -1,0 +1,22 @@
+[Unit]
+Description=Loopback VNC for the movie ticket monitor
+BindsTo=movie-ticket-display.service
+PartOf=movie-ticket-display.service
+After=movie-ticket-display.service
+StartLimitIntervalSec=300
+StartLimitBurst=5
+
+[Service]
+Type=simple
+User=movie-ticket
+Group=movie-ticket
+UMask=0077
+Environment=XAUTHORITY=/run/movie-ticket-display/Xauthority
+ExecStartPre=/usr/bin/bash /opt/movie-ticket-monitor/current/deployment/display.sh --wait
+ExecStart=/usr/bin/x11vnc -display :99 -auth /run/movie-ticket-display/Xauthority -localhost -rfbport 5900 -rfbauth /var/lib/movie-ticket-monitor/vnc.pass -forever -shared
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=10
+
+[Install]
+WantedBy=multi-user.target

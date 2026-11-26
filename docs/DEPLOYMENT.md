@@ -1,98 +1,236 @@
-# Ubuntu deployment handoff
+# Ubuntu 24.04 deployment handoff
 
-## Current status
+The installer, units, and maintenance tools are ready for review. Ubuntu
+installation and reboot tests remain pending. BookMyShow and District are
+disabled. The steps below can validate the service with a loopback simulator
+without checking live inventory. Production installation, host changes, live
+provider testing, and test pushes require the appropriate authorization.
 
-Only repository policies and documentation exist. There is no application,
-dependency manifest, deployment script, systemd unit, or test suite. Nothing has
-been deployed. Neither development validation nor Ubuntu compatibility validation
-has passed. Do not install a service from this repository yet.
+## Inspect the release
 
-## Development validation on Arch / Omarchy
+Clone the private repository using your authorized GitHub identity. Review
+the exact commit from a clean checkout.
 
-1. Implement the application with configurable URLs and paths. Keep Ubuntu package
-   commands in `scripts/deploy/`; do not detect a distribution to run package
-   installation from Python.
-2. Choose and document a Python version supported by both environments. Declare
-   direct dependencies and commit a reproducible dependency specification.
-3. Create `.venv` in the checkout. Install dependencies only there.
-4. Implement deterministic integration tests against sanitized local HTML fixtures,
-   including unavailable tickets, parsing failures, and changed markup. Isolate
-   network access, browser profiles, and all writes from real accounts and state.
-5. Run the suite and record the exact commit, Python version, commands, and results.
-6. Inspect `git status --short`, `git diff --cached`, and `git ls-files` for private
-   data before publishing. Never commit `.venv`, real environment files, credentials,
-   browser profiles, or databases. If a secret is published, rotate it and address
-   repository history; adding an ignore rule is insufficient.
-7. Push the reviewed commit to the chosen GitHub repository. No remote or push has
-   been performed during initial preparation.
+```sh
+git clone git@github.com:sanjyay/movie-ticket-monitor.git
+cd movie-ticket-monitor
+git checkout --detach <reviewed-commit>
+git status --short
+git rev-parse HEAD
+cat /etc/os-release
+uname -m
+```
 
-Passing these checks proves local behavior only. It does not prove Ubuntu package,
-browser, service, networking, permissions, or startup compatibility.
+The installer uses Ubuntu's Python 3.12, installs Playwright's system
+dependencies, Xvfb, Xauthority tools, Openbox, and x11vnc, and creates the
+unprivileged `movie-ticket` account. It installs systemd units and runs
+`daemon-reload`. The commit is archived into a root-owned release with its own
+virtual environment and browser binaries. Runtime data, browser profiles, and
+existing configuration persist across installs. Units are installed without
+activation.
 
-## Production authorization gate
+## Install and configure after authorization
 
-A second Codex session on the Ubuntu server must first inspect this document,
-the repository instructions, and the exact deployment commit. Obtain explicit
-permission to modify that server before installing packages, creating users or
-services, running the application, or changing persistent state. This document
-itself grants no permission to deploy.
+```sh
+sudo bash deployment/install.sh --install-ubuntu "$(git rev-parse HEAD)"
+sudoedit /etc/movie-ticket-monitor/.env
+sudo systemd-analyze verify /etc/systemd/system/movie-ticket-{display,remote-desktop,monitor}.service
+```
 
-## Ubuntu validation and deployment sequence
+Set the target and your preferences in `/etc/movie-ticket-monitor/.env`.
+For initial validation keep the reference target, read-only mode, and the
+reserved example ntfy URL. Use `HEADLESS=false` to verify the display.
+Set a real private topic and token only when ready to send alerts.
+The root-owned env file has mode 0640 and is readable by the dedicated service
+group. Keep group membership limited. The installer sets these runtime paths.
 
-After authorization:
+| Purpose | Path |
+| --- | --- |
+| Active release | `/opt/movie-ticket-monitor/current` |
+| Browser profile | `/var/lib/movie-ticket-monitor/browser_profile` |
+| State database | `/var/lib/movie-ticket-monitor/state.db` |
+| Logs | `/var/log/movie-ticket-monitor` |
+| Control socket | `/run/movie-ticket-monitor/control.sock` |
+| Xauthority | `/run/movie-ticket-display/Xauthority` |
 
-1. Record Ubuntu release, architecture, available disk space, Python version,
-   existing service state, and intended paths. Select and document the supported
-   Ubuntu release rather than assuming every release works.
-2. Review all scripts and dependency declarations at the selected commit. Confirm
-   the application's entry point, required environment names, browser requirements,
-   polling interval, and notification behavior. Stop if these are undefined.
-3. Choose a dedicated unprivileged service account, a code checkout path, an
-   external configuration directory, and an external state directory. Suggested
-   layout: `/opt/movie-ticket-monitor` for code,
-   `/etc/movie-ticket-monitor/monitor.env` for configuration, and
-   `/var/lib/movie-ticket-monitor/` for databases and browser profiles. These paths
-   are proposals; they have not been created. Restrict configuration and browser
-   state to the service account and administrators.
-4. Back up existing configuration and state securely before replacing anything.
-   Record the previous commit and any schema version. Never copy production
-   secrets or profiles into the repository or development fixtures.
-5. Install required Ubuntu system packages only using reviewed scripts in
-   `scripts/deploy/`. Create the checkout's `.venv` using the selected interpreter
-   and install the committed dependencies. For browser automation, validate the
-   browser version and Ubuntu shared-library dependencies explicitly.
-6. Run the fixture-based suite on Ubuntu using disposable state and no production
-   credentials. Record exact commands and results independently of Arch results.
-7. Validate the real configuration and filesystem permissions as the intended
-   service user. If a live smoke test sends notifications or accesses ticket sites,
-   ensure those effects are covered by the authorization. Never log secrets.
-8. Add a reviewed systemd unit only after a working foreground invocation exists.
-   Use the explicit `.venv` interpreter, working directory, external environment
-   file, external state paths, and unprivileged user. Document restart behavior,
-   logging, and network dependencies. Verify the unit before enabling it.
-9. Check start, stop, restart, failure recovery, notification handling, and reboot
-   startup. Confirm state persists and logs contain no credentials. Record the
-   deployed commit and the actual unit name and paths in this guide.
+For the reference test, start this loopback fixture server in a separate SSH
+terminal. Its working directory can be the checkout.
 
-## Troubleshooting and rollback
+```sh
+python3 -m http.server 8765 --bind 127.0.0.1 --directory tests/fixtures
+```
 
-Diagnose in layers: interpreter and dependencies, fixture tests, configuration,
-permissions, browser startup, network access, then service startup. Compare the
-foreground command with the service's interpreter, user, working directory, and
-environment. Inspect service status and journal logs using the actual unit name;
-redact tokens and account details before sharing them.
+Prepare a private desktop and verify the browser in the dedicated user account.
 
-If deployment fails, stop the new service, restore the prior code commit and its
-matching dependency environment, and restore the prior configuration. Restore
-state from backup if a schema migration prevents the previous code from reading
-it. Validate the prior foreground command before restarting the previous service.
-For a first deployment, leave the failed service disabled. Do not delete state or
-backups as a troubleshooting shortcut.
+```sh
+sudo systemctl start movie-ticket-display.service
+sudo -u movie-ticket x11vnc -storepasswd /var/lib/movie-ticket-monitor/vnc.pass
+sudo chmod 0600 /var/lib/movie-ticket-monitor/vnc.pass
+sudo systemctl start movie-ticket-remote-desktop.service
+sudo ss -ltnp '( sport = :5900 )'
+```
 
-## Evidence to leave for the next session
+Confirm VNC binds only to IPv4 or IPv6 loopback and that no X11 or Chromium
+debugging TCP port is exposed. Use the SSH tunnel below before opening the
+session. Ubuntu 24.04 can restrict Chromium's user namespaces through
+AppArmor. If sandboxed startup fails, inspect the journal and record the
+exact executable and denial. A narrowly scoped, separately reviewed AppArmor
+profile may be needed. Keep the browser sandbox and system protections
+enabled. [Ubuntu 24.04 security notes](https://documentation.ubuntu.com/release-notes/24.04/).
 
-Record the tested/deployed commit, Ubuntu and Python versions, dependency/browser
-versions, exact installation and test commands, test results, chosen paths and unit
-name, health checks, known failures, and rollback backup locations. Include no
-secret values. A future session must replace the missing application-specific
-commands and record actual results before calling the deployment complete.
+## Session and foreground checks
+
+Set a shell function on the server for consistent ownership and paths.
+
+```sh
+movie_python() {
+    sudo -u movie-ticket env \
+        HOME=/var/lib/movie-ticket-monitor \
+        XAUTHORITY=/run/movie-ticket-display/Xauthority \
+        PLAYWRIGHT_BROWSERS_PATH=/opt/movie-ticket-monitor/current/.venv/browsers \
+        /opt/movie-ticket-monitor/current/.venv/bin/python "$@"
+}
+cd /opt/movie-ticket-monitor/current
+movie_python main.py --env-file /etc/movie-ticket-monitor/.env --check-config
+movie_python main.py --env-file /etc/movie-ticket-monitor/.env --dry-run
+movie_python session_init.py --env-file /etc/movie-ticket-monitor/.env
+```
+
+Keep the monitor stopped during session initialization. On the reference
+fixture, open and close the browser through VNC. When a permitted provider
+adapter is available, sign in and complete any required verification there
+manually. Close the initialization browser cleanly and repeat the check to
+confirm the profile persists. A diagnostic poll sets the next eligible poll
+time. Wait for that deadline before a second diagnostic or service check.
+
+When authorized to issue one labelled push, point the configuration at the
+private topic, subscribe on the phone, and run:
+
+```sh
+movie_python main.py --env-file /etc/movie-ticket-monitor/.env --test-alert
+```
+
+Record HTTP acceptance and phone receipt separately. Then validate the service
+with the fixture and approved notification configuration. Starting monitoring
+can generate availability alerts on its configured topic.
+
+```sh
+sudo systemctl start movie-ticket-monitor.service
+sudo systemctl status movie-ticket-monitor.service
+sudo journalctl -u movie-ticket-monitor.service -n 50 --no-pager
+movie_python main.py --env-file /etc/movie-ticket-monitor/.env --status
+movie_python main.py --env-file /etc/movie-ticket-monitor/.env --health
+movie_python main.py --env-file /etc/movie-ticket-monitor/.env --metrics
+movie_python control.py --env-file /etc/movie-ticket-monitor/.env pause
+movie_python control.py --env-file /etc/movie-ticket-monitor/.env resume
+sudo systemctl restart movie-ticket-monitor.service
+```
+
+The fixture HTTP server runs only while that terminal is open. For a reboot
+test with the simulator, establish an authorized persistent loopback fixture
+server or start the fixture server after boot and verify recovery. Enable the
+actual service for reboot only once its dependencies and configured provider
+have been verified.
+
+```sh
+sudo systemctl enable movie-ticket-monitor.service
+# Optional remote access after validating its authorization and loopback binding.
+sudo systemctl enable movie-ticket-remote-desktop.service
+sudo systemctl disable --now movie-ticket-monitor.service movie-ticket-remote-desktop.service
+sudo systemctl stop movie-ticket-display.service
+```
+
+The monitor starts the display as a dependency. Restart dependent units if a
+display failure takes them down. Recheck that paused and unresolved states
+survive changes and no checkout starts automatically after a restart. Use
+`scripts/health_check.sh` as the service user for a bounded external probe.
+Treat a fresh heartbeat separately from a fresh successful provider poll.
+
+## Private access over Tailscale
+
+Install Tailscale through its documented package repository and enroll the
+server and authorized client devices. Restrict SSH through your tailnet policy.
+Use an authenticated OpenSSH connection over Tailscale with TCP forwarding
+enabled for the authorized account. No router forwarding is necessary.
+[Tailscale Linux setup](https://tailscale.com/docs/install/linux) and
+[SSH over Tailscale](https://tailscale.com/docs/reference/ssh-over-tailscale).
+
+On Linux and Windows, use OpenSSH and a VNC viewer. Replace the example SSH
+destination with the server's tailnet hostname and your account.
+
+```sh
+ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:15900:127.0.0.1:5900 user@tailnet-server
+```
+
+Connect the viewer to `127.0.0.1:15900` and enter the VNC password. On Android
+or iOS, connect Tailscale, then use an SSH client that supports local port
+forwarding and a VNC viewer, or a VNC client with an integrated SSH tunnel.
+Use the same endpoints and check that the tunnel remains active when changing
+apps. Disconnect the viewer to leave Chromium open. If a future permitted
+checkout requires manual intervention, use the original browser through this
+desktop. Verify and complete payment yourself, then review and resume the
+monitor in the owner control CLI.
+
+## Back up, restore, update, and roll back
+
+Run database backups as the service owner. This command uses the SQLite backup
+API while the service may be running.
+
+```sh
+sudo -u movie-ticket mkdir -m 0700 -p /var/lib/movie-ticket-monitor/backups
+sudo -u movie-ticket bash deployment/backup.sh \
+    /var/lib/movie-ticket-monitor/state.db \
+    "/var/lib/movie-ticket-monitor/backups/state-$(date -u +%Y%m%dT%H%M%SZ).db"
+```
+
+Back up `/etc/movie-ticket-monitor/.env`, deployed unit overrides, and the
+release commit to encrypted, access-controlled storage. Back up the optional
+browser profile only after stopping the monitor and closing all session setup
+browsers. Treat archived profiles and VNC credentials as secrets.
+
+Stop the monitor and close session initialization before a restore. Back up the
+current database first. The restore tool refuses to replace a database with
+an unresolved checkout. The restored service starts paused and does not
+replay old pending alerts. Verify the current browser and provider state
+manually before resuming.
+
+```sh
+sudo systemctl stop movie-ticket-monitor.service
+sudo -u movie-ticket bash deployment/restore.sh \
+    /var/lib/movie-ticket-monitor/backups/<verified-backup>.db \
+    /var/lib/movie-ticket-monitor/state.db \
+    --profile /var/lib/movie-ticket-monitor/browser_profile
+```
+
+To update, validate pinned dependencies and fixtures on development, record the
+prior release and schema versions, back up configuration and state, stop all
+three services, then run the installer for the reviewed new commit. To roll
+back, run the same installer with the recorded prior commit. Restore matching
+state if the prior version cannot read the new schema. Test foreground checks
+before returning to service. Uninstall the units with
+`sudo bash deployment/uninstall.sh --remove-units`. The script preserves code,
+configuration, profiles, state, and logs.
+
+## Diagnose and record the Ubuntu result
+
+Record the commit, Ubuntu release and architecture, Python and Chromium
+versions, fixture results, sandboxed startup under the service user, private
+display and VNC binding, controls, stop and restart, reboot, backup restore,
+and notification result. If there is a failure, isolate the layer in this
+order:
+
+1. Run `scripts/diagnostics.sh` from the installed release as the service
+   account. Check the absolute paths and access to the profile, SQLite
+   directory, and environment file.
+2. Inspect journals for the three units. Confirm that `xdpyinfo` succeeds using
+   the same display and Xauthority as the monitor.
+3. Run a fixture dry run with the service stopped. If health is degraded,
+   inspect provider outcomes and notification failure counts before changing
+   polling settings.
+4. Check for lock ownership before attempting another browser or restore.
+   Leave an unresolved checkout latched until the browser is reviewed.
+5. Redact operational output before sharing. Do not share tokens, browser
+   storage, private topic URLs, or profile files.
+
+Record live provider results separately. This guide does not establish read
+access, seat maps, checkout support, or real push delivery.

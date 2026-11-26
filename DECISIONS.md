@@ -5,3 +5,17 @@
 - Python 3.12 is the common baseline. Production has no AI dependencies.
 - Price limits apply to each ticket in the configured currency. Unknown prices do
   not qualify against a ceiling. Adjacency must come directly from the adapter.
+- One service thread owns Playwright. The socket, heartbeat, and notification
+  worker use their own SQLite connections so a provider delay leaves them
+  responsive. Both providers share one checkout latch.
+- Show observations and their alerts use a transactional SQLite outbox.
+  The worker honors persisted deadlines and bounds retries and queue size.
+  A lost HTTP acknowledgement can result in a duplicate push.
+- All checkout mutations are simulated. An uncertain action keeps the browser
+  and checkout latch for the owner. The review and abort controls document an
+  owner's action in the browser and leave monitoring paused.
+- Production uses immutable Git commit releases. Configuration and runtime state
+  live outside the checkout. Backup uses SQLite's backup API. Restore is
+  offline, refuses an unresolved checkout, and starts the service paused.
+- License selection needs the repository owner's decision. The documentation
+  identifies the repository as private and grants no distribution license.

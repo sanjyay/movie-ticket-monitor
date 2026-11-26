@@ -1,0 +1,20 @@
+[Unit]
+Description=Private X display for the movie ticket monitor
+StartLimitIntervalSec=300
+StartLimitBurst=5
+
+[Service]
+Type=simple
+User=movie-ticket
+Group=movie-ticket
+UMask=0077
+Environment=HOME=/var/lib/movie-ticket-monitor
+RuntimeDirectory=movie-ticket-display
+RuntimeDirectoryMode=0700
+ExecStart=/usr/bin/bash /opt/movie-ticket-monitor/current/deployment/display.sh
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=10
+
+[Install]
+WantedBy=multi-user.target

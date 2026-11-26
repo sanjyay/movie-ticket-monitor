@@ -8,4 +8,4 @@ addopts = "--strict-markers"
 [tool.mypy]
 python_version = "3.12"
 strict = true
-files = ["*.py", "adapters"]
+files = ["*.py", "adapters", "deployment"]
