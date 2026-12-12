@@ -75,7 +75,7 @@ def browser_settings(settings, site, monkeypatch):
     if "PLAYWRIGHT_BROWSERS_PATH" not in os.environ and default.is_dir():
         monkeypatch.setenv("PLAYWRIGHT_BROWSERS_PATH", str(default))
     return replace(
-        settings, targets=(Target("reference", site[0] + "/showtimes.html"),), timeout=1
+        settings, targets=(Target("reference", site[0] + "/showtimes.html"),), timeout=5
     )
 
 

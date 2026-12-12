@@ -132,7 +132,7 @@ def test_cli_dry_run_ranks_seats_and_respects_persisted_delay(browser_settings):
             env=env,
             capture_output=True,
             text=True,
-            timeout=10,
+            timeout=25,
             check=False,
         )
 

@@ -155,7 +155,7 @@ def test_real_browser_simulated_checkout(
         checkout=True,
         display=display or browser_settings.display,
         remote_url="https://private.example.invalid/",
-        timeout=2,
+        timeout=5,
     )
     store = StateStore.open(settings.database)
     url = site[0] + "/showtimes.html"

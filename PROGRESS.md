@@ -277,3 +277,7 @@ BookMyShow notifications.
   account cannot access the local Docker daemon. Telegram delivery is verified
   with mocks. Configure the chosen destination and use `main.py --test-alert`
   to verify receipt on an actual phone.
+- The first GitHub Actions run built the Docker image and passed both the
+  config check and container demo. A Linux browser fixture hit its one-second
+  timeout and the matrix canceled Windows. The browser fixture timeout is now
+  five seconds and the matrix runs both platforms independently.
