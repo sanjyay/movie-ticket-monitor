@@ -159,6 +159,29 @@ running container, use `docker compose exec monitor python main.py --health`
 and `docker compose logs -f monitor`. Stop it with `docker compose down`, which
 preserves the named volume.
 
+## Choose how often to check
+
+### Local or Docker 30-second checks
+
+Use the continuous monitor on a computer or server that stays on. Set these
+values in `.env`, then restart the monitor.
+
+```dotenv
+POLL_INTERVAL_MIN=30
+POLL_INTERVAL_MAX=30
+```
+
+District's approved minimum still applies. For example, an approved minimum
+of 60 seconds means the monitor waits at least 60 seconds. Backoff can extend
+the wait after failures. The same Telegram or ntfy settings work in both modes.
+
+### GitHub Actions five-minute checks
+
+[Set up the GitHub Actions option](docs/GITHUB_ACTIONS.md) to run periodic
+checks while your computer is off. You can send a test alert from GitHub
+before enabling scheduled checks. GitHub Actions supports a minimum interval
+of five minutes.
+
 ## How it fits together
 
 ```mermaid

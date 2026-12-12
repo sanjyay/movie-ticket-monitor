@@ -170,3 +170,38 @@ except ProfileBusy:
     with exclusive_lock(path):
         assert subprocess.run(command, timeout=10, check=False).returncode == 10
     assert subprocess.run(command, timeout=10, check=False).returncode == 0
+
+
+def test_check_and_notify_deduplicates_across_runs(
+    browser_settings, monkeypatch, capsys
+):
+    import json
+
+    import requests
+    from conftest import Response
+
+    from main import main
+
+    settings = browser_settings
+    monkeypatch.setenv("TARGET_URL", settings.targets[0].url)
+    monkeypatch.setattr(sys, "argv", ["main.py", "--check-and-notify"])
+    sent = []
+
+    def post(self, url, **kwargs):
+        sent.append(kwargs["data"])
+        return Response(200)
+
+    monkeypatch.setattr(requests.Session, "post", post)
+    original_umask = os.umask(0o077)
+    try:
+        assert main() == 0
+        assert json.loads(capsys.readouterr().out)["notifications"] == {"delivered": 1}
+        store = StateStore.open(settings.database)
+        with store.connect() as db:
+            db.execute("UPDATE providers SET due=0")
+        assert main() == 0
+        assert json.loads(capsys.readouterr().out)["notification_attempts"] == 0
+    finally:
+        os.umask(original_umask)
+    assert len(sent) == 1
+    assert b"Example Feature" in sent[0]

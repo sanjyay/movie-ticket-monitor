@@ -12,6 +12,12 @@ Support Telegram Bot API delivery as an alternative to the existing ntfy
 default. Select one delivery destination per process and use the existing
 durable alert queue. Provide beginner setup and a labeled test alert for both.
 
+Offer a read-only one-shot alert command for GitHub-hosted scheduled runs.
+Keep the workflow opt-in and save SQLite state in private persistent storage
+between runs. Preserve provider polling limits and intervention states. Use
+GitHub's five-minute minimum schedule and offer 30-second polling through
+the persistent service when allowed by the provider.
+
 ## 1. Role and objective
 
 Act as a senior Python software engineer, Linux systems engineer, and browser automation specialist.

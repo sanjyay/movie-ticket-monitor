@@ -1,0 +1,117 @@
+name: Movie Ticket Monitor
+
+on:
+  schedule:
+    - cron: '2/5 * * * *'
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: What to run
+        type: choice
+        options: [test-alert, check, initialize-and-check]
+        default: test-alert
+
+permissions:
+  contents: read
+
+concurrency:
+  group: movie-ticket-monitor
+  cancel-in-progress: false
+
+jobs:
+  monitor:
+    if: github.ref_name == github.event.repository.default_branch && (github.event_name == 'workflow_dispatch' || vars.MONITOR_ENABLED == 'true')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      HEADLESS: 'true'
+      MONITOR_ONLY: 'true'
+      ENABLE_CHECKOUT_ASSISTANCE: 'false'
+      MODE: ${{ inputs.mode || 'check' }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+          cache: pip
+      - run: python -m pip install -r requirements.txt
+      - name: Set state path
+        run: printf "STATE_DB_PATH=%s/movie-monitor/state.db\n" "$RUNNER_TEMP" >> "$GITHUB_ENV"
+      - name: Restore private state
+        id: restore
+        if: env.MODE != 'test-alert'
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: auto
+          AWS_MAX_ATTEMPTS: '3'
+          R2_BUCKET: ${{ vars.R2_BUCKET }}
+          R2_ACCOUNT_ID: ${{ vars.R2_ACCOUNT_ID }}
+        run: |
+          : "${AWS_ACCESS_KEY_ID:?Add R2_ACCESS_KEY_ID}" "${AWS_SECRET_ACCESS_KEY:?Add R2_SECRET_ACCESS_KEY}" "${R2_BUCKET:?Set R2_BUCKET}"
+          [[ "$R2_ACCOUNT_ID" =~ ^[a-f0-9]{32}$ ]] || { echo "Set R2_ACCOUNT_ID to your Cloudflare account ID."; exit 1; }
+          umask 077
+          mkdir -m 700 -p "$(dirname "$STATE_DB_PATH")"
+          if etag=$(aws s3api get-object --endpoint-url "https://${R2_ACCOUNT_ID}.r2.cloudflarestorage.com" \
+            --bucket "$R2_BUCKET" --key movie-monitor.sqlite3 --query ETag --output text \
+            "$STATE_DB_PATH" 2>"${STATE_DB_PATH}.error"); then
+            [[ "$etag" =~ ^\"[a-zA-Z0-9-]+\"$ ]] || { echo "Unexpected state version."; exit 1; }
+            printf 'etag=%s\n' "$etag" >> "$GITHUB_OUTPUT"
+          elif [[ "$MODE" == initialize-and-check ]] && grep -q '(NoSuchKey)' "${STATE_DB_PATH}.error"; then
+            rm -f "$STATE_DB_PATH"
+          else
+            echo "Could not restore state. Check the bucket and credentials. For a new bucket, run initialize-and-check."
+            exit 1
+          fi
+      - name: Run check or send test alert
+        id: check
+        env:
+          NOTIFICATION_CHANNEL: ${{ vars.NOTIFICATION_CHANNEL || 'telegram' }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          NTFY_ACCESS_TOKEN: ${{ secrets.NTFY_ACCESS_TOKEN }}
+          NTFY_TOPIC_URL: ${{ secrets.NTFY_TOPIC_URL }}
+          DISTRICT_APPROVED_CLIENT_ID: ${{ secrets.DISTRICT_APPROVED_CLIENT_ID }}
+          DISTRICT_APPROVED_MIN_INTERVAL_SECONDS: ${{ vars.DISTRICT_APPROVED_MIN_INTERVAL_SECONDS }}
+          DISTRICT_CITY: ${{ vars.DISTRICT_CITY || 'Chennai' }}
+          DISTRICT_MOVIE_ID: ${{ vars.DISTRICT_MOVIE_ID }}
+          DISTRICT_MOVIE_PAGE_URL: ${{ vars.DISTRICT_MOVIE_PAGE_URL }}
+          SHOW_DATE_FILTERS: ${{ vars.SHOW_DATE_FILTERS }}
+          TIME_WINDOW_START: ${{ vars.TIME_WINDOW_START || '00:00' }}
+          TIME_WINDOW_END: ${{ vars.TIME_WINDOW_END || '23:59' }}
+        run: |
+          if [[ "$MODE" == test-alert ]]; then
+            if [[ "$NOTIFICATION_CHANNEL" == ntfy ]]; then
+              : "${NTFY_ACCESS_TOKEN:?Add NTFY_ACCESS_TOKEN}"
+            fi
+            TARGET_ADAPTER=reference TARGET_URL=http://127.0.0.1:8765/showtimes.html python main.py --test-alert
+          else
+            TARGET_ADAPTER=district TARGET_URL=https://mcp-server.district.in/v2/mcp python main.py --check-and-notify
+          fi
+      - name: Save private state
+        if: ${{ !cancelled() && steps.restore.outcome == 'success' && (steps.check.outcome == 'success' || steps.check.outcome == 'failure') }}
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: auto
+          AWS_MAX_ATTEMPTS: '3'
+          AWS_REQUEST_CHECKSUM_CALCULATION: WHEN_REQUIRED
+          R2_BUCKET: ${{ vars.R2_BUCKET }}
+          R2_ACCOUNT_ID: ${{ vars.R2_ACCOUNT_ID }}
+          RESTORED_ETAG: ${{ steps.restore.outputs.etag }}
+        run: |
+          if [[ ! -f "$STATE_DB_PATH" ]]; then
+            echo "No state was created."
+            exit 0
+          fi
+          python -m deployment.maintenance backup "$STATE_DB_PATH" "${STATE_DB_PATH}.snapshot"
+          if [[ -n "$RESTORED_ETAG" ]]; then
+            condition=(--if-match "$RESTORED_ETAG")
+          else
+            condition=(--if-none-match '*')
+          fi
+          aws s3api put-object --endpoint-url "https://${R2_ACCOUNT_ID}.r2.cloudflarestorage.com" \
+            --bucket "$R2_BUCKET" --key movie-monitor.sqlite3 "${condition[@]}" \
+            --body "${STATE_DB_PATH}.snapshot" >/dev/null

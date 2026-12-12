@@ -14,7 +14,7 @@ from exceptions import ConfigError, ProfileBusy, SiteError
 from health import evaluate, exit_code
 from models import NotificationEvent
 from monitor import Monitor
-from notifier import Alarm, publish
+from notifier import Alarm, dispatch, publish
 from service import metrics, run
 from state_store import StateStore
 
@@ -28,6 +28,7 @@ def main() -> int:
         "test-alert",
         "dry-run",
         "once",
+        "check-and-notify",
         "status",
         "health",
         "metrics",
@@ -90,6 +91,8 @@ def main() -> int:
         ) and not settings.database.is_file():
             print(json.dumps({"state": "uninitialized"}))
             return 2
+        if args.check_and_notify and settings.checkout:
+            raise ConfigError("--check-and-notify requires read-only settings")
         store = StateStore.open(settings.database)
         if args.status:
             print(json.dumps(store.snapshot(), indent=2))
@@ -99,7 +102,7 @@ def main() -> int:
             status = evaluate(store.snapshot(), settings, time())
             print(json.dumps({"health": status}))
             return exit_code(status)
-        elif args.once or args.dry_run:
+        elif args.once or args.dry_run or args.check_and_notify:
             with (
                 exclusive_lock(settings.database.with_suffix(".service.lock")),
                 BrowserManager(settings) as browser,
@@ -107,10 +110,37 @@ def main() -> int:
                 monitor = Monitor(settings, store, browser, adapters)
                 results = {
                     target.provider: asdict(
-                        monitor.poll(target, diagnostic=True, seats=args.dry_run)
+                        monitor.poll(
+                            target,
+                            diagnostic=not args.check_and_notify,
+                            seats=args.dry_run,
+                        )
                     )
                     for target in settings.targets
                 }
+                if args.check_and_notify:
+                    store.maintain(time(), settings.retention, report_hours=0)
+                    attempted = 0
+                    while attempted < 10 and dispatch(store, settings, time()):
+                        attempted += 1
+                    outcomes = {
+                        name: result["outcome"] for name, result in results.items()
+                    }
+                    print(
+                        json.dumps(
+                            {
+                                "checks": outcomes,
+                                "notification_attempts": attempted,
+                                "notifications": store.snapshot()["notifications"],
+                            }
+                        )
+                    )
+                    return int(
+                        any(
+                            value not in {"ok", "deferred"}
+                            for value in outcomes.values()
+                        )
+                    )
             print(json.dumps(results, indent=2))
             return (
                 0

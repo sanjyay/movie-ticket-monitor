@@ -61,3 +61,11 @@
   Bot API endpoint and the same durable retry queue. Selecting one destination
   keeps delivery and retry state consistent with existing databases. Pending
   events follow the destination configured when they are sent.
+
+## Scheduled checks on GitHub
+
+GitHub Actions starts a temporary runner for each check, so it stores SQLite
+snapshots in a private Cloudflare R2 bucket. Conditional writes guard against
+overwriting a newer snapshot. The workflow serializes jobs and preserves the
+provider deadlines in that database. The hosted schedule uses five minutes.
+Continuous local and Docker runs can use 30 seconds when provider policy permits.

@@ -81,3 +81,9 @@ source before enabling the adapter.
 - Validate Linux and Windows in GitHub Actions and run a Docker build and
   fixture smoke test separately. Verify real phone delivery after configuring
   the chosen destination.
+
+## Optional hosted checks
+
+Use the existing polling and delivery queue for one-shot checks. Restore and
+save private SQLite snapshots between GitHub Actions runs. Document setup,
+manual notification testing, and the separate 30-second continuous mode.

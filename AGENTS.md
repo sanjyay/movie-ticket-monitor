@@ -16,6 +16,8 @@ alternative destination and uses the same persistent delivery queue.
 Linux and Windows have native monitoring paths. Linux also has systemd and
 owner-only socket controls. Docker Compose uses Linux containers and runs
 headless and read-only. Preserve Chromium sandboxing on all paths.
+GitHub Actions is an opt-in one-shot path with private R2 storage. Keep GitHub
+credentials in Actions secrets and retain the provider polling deadlines.
 
 ## Environment
 

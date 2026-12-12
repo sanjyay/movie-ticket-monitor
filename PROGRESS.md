@@ -286,3 +286,20 @@ BookMyShow notifications.
   with four Linux-only tests skipped. The Docker job built the image and passed
   configuration validation and the fixture demo with Chromium sandboxed.
   [GitHub Actions run](https://github.com/sanjyay/movie-ticket-monitor/actions/runs/48937756407).
+
+## GitHub Actions hosting option
+
+- Added `main.py --check-and-notify` for a read-only check with bounded
+  notification delivery. It reuses the existing SQLite queue and respects
+  polling deadlines, backoff, pause state, and provider restrictions.
+- Added `.github/workflows/monitor.yml` with manual test alerts, one-shot
+  District checks, and opt-in five-minute scheduling. The workflow restores
+  private R2 state and uses conditional snapshot writes. Updated the README,
+  agent notes, specification, work plan, and [hosting guide](docs/GITHUB_ACTIONS.md).
+- Added a fixture regression test for duplicate suppression across runs.
+  Linux Python 3.12 passed all 77 tests. Ruff lint, Ruff format, mypy,
+  actionlint, and a mocked R2 restore and conditional upload smoke check passed.
+- Live Cloudflare and Telegram credentials were not configured. The next step
+  is to set the repository secrets, run the manual test-alert, and initialize
+  the private state after obtaining the provider's approval. The local or
+  Docker option can use 30-second polling within provider limits.
