@@ -21,7 +21,7 @@ headless and read-only. Preserve Chromium sandboxing on all paths.
 
 - Development: Arch Linux / Omarchy laptop.
 - Production: Ubuntu home server running 24/7.
-- Version control: Private GitHub repository.
+- Version control: Public GitHub repository.
 - Remote administration: SSH over Tailscale.
 - The production application must not depend on Codex, AI inference, or OpenAI APIs.
 

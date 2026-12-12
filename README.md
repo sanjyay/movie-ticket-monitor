@@ -9,8 +9,7 @@ requires no booking account or notification credentials.
 
 ## 1. Get the code
 
-Sign in to GitHub with an account that has access to this private repository,
-then clone it with Git:
+Clone the repository with Git:
 
 ```sh
 git clone https://github.com/sanjyay/movie-ticket-monitor.git
@@ -174,4 +173,4 @@ flowchart LR
 - [Deployment and troubleshooting](docs/DEPLOYMENT.md)
 - [Agent handoff](AGENTS.md) and [current progress](PROGRESS.md)
 
-This repository is private. A distribution license has not been selected.
+A distribution license has not been selected.
