@@ -303,3 +303,10 @@ BookMyShow notifications.
   is to set the repository secrets, run the manual test-alert, and initialize
   the private state after obtaining the provider's approval. The local or
   Docker option can use 30-second polling within provider limits.
+
+## Project license
+
+- Added the MIT License and linked it from the README. The vendored Playwright
+  license remains in `docker/LICENSE.playwright`.
+- Validated the staged diff with `git diff --cached --check`. This phase changed
+  licensing and documentation only.

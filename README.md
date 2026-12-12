@@ -196,4 +196,8 @@ flowchart LR
 - [Deployment and troubleshooting](docs/DEPLOYMENT.md)
 - [Agent handoff](AGENTS.md) and [current progress](PROGRESS.md)
 
-A distribution license has not been selected.
+## License
+
+Movie Ticket Monitor is available under the [MIT License](LICENSE). The
+vendored Chromium sandbox profile is covered by the
+[Playwright license](docker/LICENSE.playwright).
