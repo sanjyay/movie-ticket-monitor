@@ -1,107 +1,177 @@
-# Movie ticket monitor
+# Movie Ticket Monitor
 
-A self-hosted Python service for checking showtime availability and sending ntfy
-alerts. The current release runs end to end with a loopback booking simulator.
-District showtimes are available through a separate on-demand guest lookup.
-Background checks for BookMyShow and District remain disabled. See the [provider integration requirements](docs/adapter-development.md).
+Watch for movie ticket availability and send an alert to your phone through
+**ntfy or a Telegram bot**. The monitor runs on your own machine and keeps its
+state in SQLite. It has no AI service dependency.
 
-```mermaid
-flowchart LR
-    Site["Local booking fixture"] --> Browser["Sandboxed Chromium"]
-    Browser --> Monitor["Adapter and scheduler"]
-    Monitor --> DB[("SQLite state and outbox")]
-    DB --> Worker["Notification worker"]
-    Worker --> Ntfy["Private ntfy topic"]
-    Control["Owner-only Unix socket"] --> Monitor
-    Desktop["Private VNC over SSH"] --> Browser
+Start with the built-in demo. It runs locally, shows how seat ranking works, and
+requires no booking account or notification credentials.
+
+## 1. Get the code
+
+Sign in to GitHub with an account that has access to this private repository,
+then clone it with Git:
+
+```sh
+git clone https://github.com/sanjyay/movie-ticket-monitor.git
+cd movie-ticket-monitor
 ```
 
-## Run locally
+## 2. Run the demo
 
-Use Python 3.12 or newer on the development machine. Install dependencies and
-Chromium in the project virtual environment. Playwright uses an Ubuntu fallback
-build on Arch. Browser launch was tested separately from production packaging.
+Choose one setup. The expected result is a JSON report containing
+`"outcome": "ok"` and ranked seats for **Example Feature**.
+
+### Linux
+
+Install Python 3.12 and its venv support using your distribution's package
+manager. Run these commands from the project directory:
 
 ```sh
 python3.12 -m venv .venv
-.venv/bin/python -m pip install -r requirements.txt -r requirements-dev.txt
-export PLAYWRIGHT_BROWSERS_PATH="$PWD/.venv/browsers"
+.venv/bin/python -m pip install -r requirements.txt
 .venv/bin/python -m playwright install chromium
-xvfb-run -a .venv/bin/python -m pytest
-.venv/bin/ruff check .
-.venv/bin/ruff format --check .
-.venv/bin/mypy
+.venv/bin/python scripts/demo.py
 ```
 
-The headed checkout cases require Xvfb or a private test display. Run tests with
-disposable browser profiles and databases. The tests use local HTML, and mock
-ntfy. Ubuntu-specific package installation lives under `deployment/`.
+If Chromium reports missing system libraries, follow the
+[Playwright browser dependency instructions](https://playwright.dev/python/docs/browsers#install-system-dependencies)
+for your distribution. The [Ubuntu deployment guide](docs/DEPLOYMENT.md)
+covers unattended operation with systemd, Tailscale, private remote desktop,
+session setup, and backup and restore.
 
-To try it locally, copy [.env.example](.env.example) to `.env` with mode 0600,
-set `HEADLESS=true`, then use two terminals from the project directory.
+### Windows (PowerShell)
+
+Install 64-bit Python 3.12 with the Windows Python launcher. Clone the repo into
+a folder that only your Windows user can access. Run PowerShell as your normal
+user:
+
+```powershell
+py -3.12 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe -m playwright install chromium
+.\.venv\Scripts\python.exe scripts/demo.py
+```
+
+Windows runs the monitor in the foreground. Use **Ctrl+C** in its terminal to
+stop it. The live `control.py` commands, systemd tools, and Linux desktop alarms
+require Linux. The Windows install uses your folder's Windows permissions to
+protect the configuration and runtime state.
+
+### Docker Compose (Linux or Docker Desktop on Windows)
+
+Use Docker with the Compose plugin. In Docker Desktop, use **Linux containers**.
+Copy the example configuration with `cp .env.example .env` on Linux or
+`Copy-Item .env.example .env` in PowerShell, then run:
 
 ```sh
-.venv/bin/python -m http.server 8765 --bind 127.0.0.1 --directory tests/fixtures
+docker compose build
+docker compose run --rm monitor python scripts/demo.py
 ```
 
-```sh
-export PLAYWRIGHT_BROWSERS_PATH="$PWD/.venv/browsers"
-.venv/bin/python main.py --check-config
-.venv/bin/python main.py --dry-run
+The demo serves its example pages inside the container. The regular container
+runs headless as an unprivileged user with a Chromium sandbox, publishes no
+ports, and keeps state in the `monitor-data` named volume. The Compose service
+forces read-only mode. It uses the [Playwright seccomp profile](https://playwright.dev/python/docs/docker#crawling-and-scraping)
+stored in [docker/](docker/).
+
+## 3. Receive a test alert
+
+For native installs, first copy `.env.example` to `.env` as shown above. On
+Linux, run `chmod 600 .env`. Edit `.env` in a text editor and keep it private.
+Shell environment variables take precedence for native runs.
+
+### Option A · ntfy
+
+1. Create a private topic on an ntfy server with authentication. Give the monitor
+   a publish token and use separate authorized subscriber credentials on your
+   phone.
+2. Install the ntfy app, add the server, and subscribe to the same topic.
+3. Set these values in `.env` using your own topic and token.
+
+```dotenv
+NOTIFICATION_CHANNEL=ntfy
+NTFY_TOPIC_URL=https://your-ntfy-server.example/movie-alerts
+NTFY_ACCESS_TOKEN=your-publish-token
 ```
 
-The dry run reports the example show and the best seat groups. It sends no alert
-and respects persisted pauses and retry deadlines. The currently allowed fixture
-target is a literal loopback address. Its browser requests stay on that origin.
-`--once` checks listings without reading seat maps. Consecutive diagnostic
-commands honor the configured minimum polling delay. Closing the fixture
-server leaves state in the ignored local runtime directories.
+See the [ntfy publishing guide](https://docs.ntfy.sh/publish/) or the
+[private Tailscale setup](docs/DEPLOYMENT.md#private-ntfy-over-tailscale).
 
-## Look up a District movie
+### Option B · Telegram
 
-Check an exact film title in Chennai using District's guest connector. This
-prints the cinema, showtime, price range, and reported seats left.
+1. In Telegram, open the official [@BotFather](https://t.me/BotFather) chat and
+   send `/newbot`. Follow the prompts and save the bot token privately.
+2. Open your new bot's private chat, tap **Start**, then send it a unique
+   message you can type again.
+3. Run the helper below. Enter your exact message and paste the token at the
+   hidden prompt. Copy the `TELEGRAM_CHAT_ID` it prints.
 
-```sh
-.venv/bin/python district_lookup.py --movie 'Exact movie title'
+   - **Linux:** `.venv/bin/python scripts/telegram_chat_id.py`
+   - **Windows:** `.\.venv\Scripts\python.exe scripts/telegram_chat_id.py`
+   - **Docker:** `docker compose run --rm monitor python scripts/telegram_chat_id.py`
+
+4. Edit `.env` with the token and the chat ID.
+
+```dotenv
+NOTIFICATION_CHANNEL=telegram
+TELEGRAM_BOT_TOKEN=your-BotFather-token
+TELEGRAM_CHAT_ID=your-numeric-chat-id
 ```
 
-Use `--date DD-MM-YYYY` for a specific India date, `--city` to change the city,
-or `--movie-id` instead of the title if District has more than one match. The
-command uses the existing Python environment and needs no phone number, OTP,
-browser, or AI service. It runs once, leaves the monitor service settings
-alone, and performs no booking. [District developer documentation](https://studio.district.in/mcp/).
+Use a dedicated bot for the monitor. The application sends outbound alerts and
+needs no Telegram webhook or phone number. If discovery returns HTTP 409, check
+whether another program or webhook is already consuming that bot's updates.
+See [Telegram bot creation](https://core.telegram.org/bots/features#creating-a-new-bot)
+and the [Bot API](https://core.telegram.org/bots/api).
 
-## Configure and operate
+Run the command for your setup and check that the labeled test message appears
+on your phone. A successful API response confirms acceptance by the service.
 
-- The environment overrides dotenv values. Set `MOVIE_FILTERS`,
-  `VENUE_FILTERS`, `FORMAT_FILTERS`, and `SHOW_DATE_FILTERS` as ordered
-  comma-separated preferences. Matching ignores case and extra whitespace.
-  An empty list allows any value. Dates refer to the actual calendar date at
-  the venue, including in a window that crosses midnight.
-- Set `MAX_TICKET_PRICE` and `TICKET_CURRENCY` to require a verified price
-  per seat. `SEAT_COUNT`, row ratio, scoring weights, and restricted-seat
-  policy control seat ranking. Seat maps must confirm physical adjacency.
-- Keep `MONITOR_ONLY=true` for read-only operation. Checkout is available
-  only in the simulator with `MONITOR_ONLY=false`,
-  `ENABLE_CHECKOUT_ASSISTANCE=true`, `HEADLESS=false`, a private HTTPS
-  `REMOTE_ACCESS_URL`, and `STOP_AFTER_CHECKOUT=true`. There is no payment
-  interaction. `MAX_SELECTION_RETRIES` bounds read-only revalidation.
-- Set `NTFY_TOPIC_URL` to your private HTTPS topic and set
-  `NTFY_ACCESS_TOKEN` to a restricted publishing token. Configure your phone
-  to subscribe with its own authorized credentials. Check notification
-  permissions, background activity, and urgent alert settings. Run
-  `.venv/bin/python main.py --test-alert` to send one real labelled push.
-  HTTP acceptance and phone delivery are separate checks. [ntfy publishing guide](https://docs.ntfy.sh/publish/).
-- `.venv/bin/python main.py` starts the service. Use `--status`, `--health`
-  and `--metrics` to inspect it. `python control.py` supports `status`,
-  `pause [provider]`, `resume [provider]`, `acknowledge`, `reload-config`,
-  `review-checkout`, `abort-checkout`, and `stop`. Use the same venv and
-  config file for the service and its controls.
+- **Linux:** `.venv/bin/python main.py --test-alert`
+- **Windows:** `.\.venv\Scripts\python.exe main.py --test-alert`
+- **Docker:** `docker compose run --rm monitor python main.py --test-alert`
 
-See the [Ubuntu handoff](docs/DEPLOYMENT.md) for installation, session
-initialization, Tailscale and mobile access, systemd commands, backup, and
-rollback. See [architecture and operations](docs/architecture.md) for retry,
-recovery, and control semantics, and [progress](PROGRESS.md) for actual results.
+Select one notification destination per instance. Restart after changing it.
+Pending alerts go to the destination configured when they are sent.
 
-This is a private repository. A distribution license has not been selected.
+## 4. Check movie availability
+
+- **District guest lookup:** Run `python district_lookup.py --movie "Exact movie title"`
+  using the Python executable from your setup. It defaults to Chennai and accepts
+  `--city`, `--date DD-MM-YYYY`, and `--movie-id`. In Docker, prefix the command
+  with `docker compose run --rm monitor`.
+- **Scheduled District alerts:** Set up the provider-approved client and minimum
+  poll interval before running unattended. See the
+  [adapter requirements](docs/adapter-development.md) and the District settings
+  in [.env.example](.env.example).
+- **BookMyShow:** Scheduled monitoring is currently disabled.
+- **Checkout:** Seat selection is limited to the local simulator. Live checks are
+  read-only. Payment and verification remain manual.
+
+After configuring an approved target, run `main.py --check-config`, then
+`main.py --dry-run` with your environment's Python command. Use `HEADLESS=true`
+for native headless operation. Start with `python main.py` or
+`docker compose up -d --build`. The example loopback target is for the demo and
+needs a fixture server if you configure a continuous local run.
+
+Use `main.py --status`, `--health`, or `--metrics` to inspect the monitor. For a
+running container, use `docker compose exec monitor python main.py --health`
+and `docker compose logs -f monitor`. Stop it with `docker compose down`, which
+preserves the named volume.
+
+## How it fits together
+
+```mermaid
+flowchart LR
+    Provider[Booking provider or demo] --> Monitor[Monitor and seat ranking]
+    Monitor --> Store[(SQLite state and alert queue)]
+    Store --> Worker[Notification worker]
+    Worker --> Phone[ntfy or Telegram]
+```
+
+- [Architecture and operations](docs/architecture.md)
+- [Deployment and troubleshooting](docs/DEPLOYMENT.md)
+- [Agent handoff](AGENTS.md) and [current progress](PROGRESS.md)
+
+This repository is private. A distribution license has not been selected.

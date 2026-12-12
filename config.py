@@ -1,7 +1,8 @@
 import math
 import os
 import re
-from dataclasses import dataclass
+import sys
+from dataclasses import dataclass, field
 from datetime import date, time
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
@@ -85,7 +86,9 @@ class Settings:
     checkout: bool
     selection_retries: int
     topic: str
-    token: str
+    token: str = field(repr=False)
+    telegram_token: str = field(repr=False)
+    telegram_chat_id: str
     notification_retries: int
     notification_timeout: int
     cooldown: int
@@ -206,13 +209,25 @@ def load_settings(file: Path = Path(".env")) -> Settings:
         Target(name, checked_url(url, f"{name} target", fixture=name == "reference"))
         for name, url in target_values
     )
-    topic = checked_url(get("NTFY_TOPIC_URL"), "NTFY_TOPIC_URL")
-    parts = urlsplit(topic)
-    if not re.fullmatch(r"/[A-Za-z0-9_-]{1,64}", parts.path) or parts.query:
-        raise ConfigError("NTFY_TOPIC_URL: expected one ntfy topic path")
-    token = get("NTFY_ACCESS_TOKEN")
-    if token and not re.fullmatch(r"[!-~]+", token):
-        raise ConfigError("NTFY_ACCESS_TOKEN: invalid header characters")
+    channel = get("NOTIFICATION_CHANNEL", "ntfy").lower()
+    topic = token = telegram_token = telegram_chat_id = ""
+    if channel == "ntfy":
+        topic = checked_url(get("NTFY_TOPIC_URL"), "NTFY_TOPIC_URL")
+        parts = urlsplit(topic)
+        if not re.fullmatch(r"/[A-Za-z0-9_-]{1,64}", parts.path) or parts.query:
+            raise ConfigError("NTFY_TOPIC_URL: expected one ntfy topic path")
+        token = get("NTFY_ACCESS_TOKEN")
+        if token and not re.fullmatch(r"[!-~]+", token):
+            raise ConfigError("NTFY_ACCESS_TOKEN: invalid header characters")
+    elif channel == "telegram":
+        telegram_token = get("TELEGRAM_BOT_TOKEN")
+        telegram_chat_id = get("TELEGRAM_CHAT_ID")
+        if not re.fullmatch(r"[0-9]+:[A-Za-z0-9_-]+", telegram_token):
+            raise ConfigError("TELEGRAM_BOT_TOKEN: expected the token from BotFather")
+        if not re.fullmatch(r"-?[1-9][0-9]{0,15}", telegram_chat_id):
+            raise ConfigError("TELEGRAM_CHAT_ID: expected a numeric chat ID")
+    else:
+        raise ConfigError("NOTIFICATION_CHANNEL: expected ntfy or telegram")
     remote = get("REMOTE_ACCESS_URL")
     if remote:
         checked_url(remote, "REMOTE_ACCESS_URL")
@@ -260,7 +275,9 @@ def load_settings(file: Path = Path(".env")) -> Settings:
     except ValueError:
         raise ConfigError("SHOW_DATE_FILTERS: expected YYYY-MM-DD values") from None
     if any(target.provider == "district" for target in targets):
-        if not token or parts.hostname == "example.invalid":
+        if channel == "ntfy" and (
+            not token or urlsplit(topic).hostname == "example.invalid"
+        ):
             raise ConfigError(
                 "Scheduled District alerts require a configured ntfy topic and access token."
             )
@@ -362,7 +379,9 @@ def load_settings(file: Path = Path(".env")) -> Settings:
     logs = path("LOG_DIRECTORY", "./logs")
     directories = [profile, database.parent, logs]
     # systemd creates RuntimeDirectory only when the service starts.
-    if socket.parent.exists() or not socket.is_relative_to("/run"):
+    if sys.platform.startswith("linux") and (
+        socket.parent.exists() or not socket.is_relative_to("/run")
+    ):
         directories.append(socket.parent)
     for directory in directories:
         ancestor = next(
@@ -376,13 +395,17 @@ def load_settings(file: Path = Path(".env")) -> Settings:
         not database.is_file() or not os.access(database, os.W_OK)
     ):
         raise ConfigError("STATE_DB_PATH must be a writable file")
-    if len(os.fsencode(socket)) >= 108:
+    if sys.platform.startswith("linux") and len(os.fsencode(socket)) >= 108:
         raise ConfigError("CONTROL_SOCKET_PATH is too long")
     locale = get("BROWSER_LOCALE", "en-IN")
     display = get("DISPLAY", ":99")
     if not re.fullmatch(r"[A-Za-z]{2,8}(-[A-Za-z0-9]{1,8})*", locale):
         raise ConfigError("BROWSER_LOCALE: expected a locale such as en-IN")
-    if not headless and not re.fullmatch(r":[0-9]+(\.[0-9]+)?", display):
+    if (
+        os.name != "nt"
+        and not headless
+        and not re.fullmatch(r":[0-9]+(\.[0-9]+)?", display)
+    ):
         raise ConfigError("DISPLAY: expected a local display such as :99")
     return Settings(
         targets,
@@ -423,6 +446,8 @@ def load_settings(file: Path = Path(".env")) -> Settings:
         integer("MAX_SELECTION_RETRIES", 2, low=0),
         topic,
         token,
+        telegram_token,
+        telegram_chat_id,
         integer("NOTIFICATION_RETRIES", 3, high=20),
         integer("NOTIFICATION_TIMEOUT", 10, high=60),
         integer("ALERT_COOLDOWN_SECONDS", 300, low=0),

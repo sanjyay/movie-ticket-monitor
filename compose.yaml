@@ -1,0 +1,23 @@
+services:
+  monitor:
+    build: .
+    init: true
+    restart: unless-stopped
+    shm_size: 256mb
+    security_opt:
+      - seccomp=./docker/seccomp_profile.json
+    env_file: .env
+    environment:
+      HEADLESS: "true"
+      MONITOR_ONLY: "true"
+      ENABLE_CHECKOUT_ASSISTANCE: "false"
+      BROWSER_PROFILE_PATH: /var/lib/movie-monitor/profile
+      STATE_DB_PATH: /var/lib/movie-monitor/data/state.db
+      LOG_DIRECTORY: /var/lib/movie-monitor/logs
+      ARTIFACT_DIRECTORY: /var/lib/movie-monitor/artifacts
+      CONTROL_SOCKET_PATH: /var/lib/movie-monitor/run/control.sock
+    volumes:
+      - monitor-data:/var/lib/movie-monitor
+
+volumes:
+  monitor-data:

@@ -1,5 +1,6 @@
-import fcntl
+import errno
 import os
+import sys
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
@@ -20,14 +21,28 @@ from config import Settings, origin
 from exceptions import FailureKind, ProfileBusy, SiteError
 from state_store import private_dir
 
+if sys.platform == "win32":
+    import msvcrt
+else:
+    import fcntl
+
 
 @contextmanager
 def exclusive_lock(path: Path) -> Iterator[None]:
-    descriptor = os.open(path, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+    if path.is_symlink():
+        raise PermissionError("lock file cannot be a symlink")
+    descriptor = os.open(
+        path, os.O_CREAT | os.O_RDWR | getattr(os, "O_NOFOLLOW", 0), 0o600
+    )
     try:
         try:
-            fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
+            if sys.platform == "win32":
+                msvcrt.locking(descriptor, msvcrt.LK_NBLCK, 1)
+            else:
+                fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError as exc:
+            if exc.errno not in {errno.EACCES, errno.EAGAIN, errno.EDEADLK}:
+                raise
             raise ProfileBusy(
                 "another process owns the browser or service lock"
             ) from None
@@ -65,10 +80,21 @@ class BrowserManager:
                     "XAUTHORITY",
                     "PLAYWRIGHT_BROWSERS_PATH",
                     "TMPDIR",
+                    "SYSTEMROOT",
+                    "WINDIR",
+                    "USERPROFILE",
+                    "LOCALAPPDATA",
+                    "APPDATA",
+                    "TEMP",
+                    "TMP",
+                    "PROGRAMFILES",
+                    "PROGRAMFILES(X86)",
+                    "PROGRAMDATA",
                 )
                 if key in os.environ
             }
-            browser_env["DISPLAY"] = settings.display
+            if os.name != "nt":
+                browser_env["DISPLAY"] = settings.display
             self.context = self.playwright.chromium.launch_persistent_context(
                 str(settings.profile),
                 headless=settings.headless,

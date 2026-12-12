@@ -4,6 +4,7 @@ import subprocess
 from dataclasses import dataclass
 from threading import Event, Lock, Thread
 from time import monotonic
+from typing import Any
 
 import requests
 
@@ -32,31 +33,65 @@ def publish(settings: Settings, event: NotificationEvent, now: float) -> Deliver
     }
     if settings.token:
         headers["Authorization"] = f"Bearer {settings.token}"
-    if settings.remote_url:
-        headers["Click"] = settings.remote_url
+    link = settings.remote_url
     if event.click_url:
         try:
-            headers["Click"] = district_movie_link(event.click_url)
+            link = district_movie_link(event.click_url)
         except ValueError:
             LOG.warning("Ignoring an invalid notification movie link.")
+    url = settings.topic
+    payload: dict[str, Any]
+    if settings.telegram_token:
+        url = f"https://api.telegram.org/bot{settings.telegram_token}/sendMessage"
+        suffix = f"\n\n{link}" if link else ""
+        text = f"{event.title}\n\n{event.message}"[: 4096 - len(suffix)]
+        payload = {
+            "json": {
+                "chat_id": int(settings.telegram_chat_id),
+                "text": text + suffix,
+                "link_preview_options": {"is_disabled": True},
+            }
+        }
+    else:
+        if link:
+            headers["Click"] = link
+        payload = {"data": event.message.encode(), "headers": headers}
     try:
         with requests.Session() as session:
             session.trust_env = False  # Do not pick up proxies or netrc credentials.
             with session.post(
-                settings.topic,
-                data=event.message.encode(),
-                headers=headers,
+                url,
+                **payload,
                 allow_redirects=False,
                 timeout=(settings.notification_timeout, settings.notification_timeout),
                 stream=True,
             ) as response:
                 status = response.status_code
+                retry_after = response.headers.get("Retry-After")
+                if settings.telegram_token and (status == 429 or 200 <= status < 300):
+                    try:
+                        body = response.json()
+                    except ValueError:
+                        body = None
+                    if status == 429 and isinstance(body, dict):
+                        parameters = body.get("parameters")
+                        delay = (
+                            parameters.get("retry_after")
+                            if isinstance(parameters, dict)
+                            else None
+                        )
+                        if type(delay) is int and delay >= 0:
+                            retry_after = str(delay)
+                    if 200 <= status < 300 and (
+                        not isinstance(body, dict) or body.get("ok") is not True
+                    ):
+                        return Delivery(status, now, "failed")
                 if 200 <= status < 300:
                     return Delivery(status, now, "delivered")
                 if status in {408, 425, 429} or 500 <= status < 600:
                     return Delivery(
                         status,
-                        retry_deadline(response.headers.get("Retry-After"), now),
+                        retry_deadline(retry_after, now),
                         "pending",
                     )
                 return Delivery(status, now, "failed")

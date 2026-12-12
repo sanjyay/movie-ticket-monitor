@@ -1,0 +1,13 @@
+**
+!Dockerfile
+!requirements.txt
+!*.py
+!adapters/
+!adapters/*.py
+!scripts/
+!scripts/demo.py
+!scripts/telegram_chat_id.py
+!tests/
+!tests/fixtures/
+!tests/fixtures/*.html
+!.env.example

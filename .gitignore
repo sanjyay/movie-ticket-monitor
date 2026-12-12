@@ -49,3 +49,6 @@ runtime/
 artifacts/
 backups/
 *.sock
+
+# Local verification environment
+.venv-validate/

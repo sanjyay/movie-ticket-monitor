@@ -1,6 +1,8 @@
 import logging
 import signal
 import sqlite3
+import sys
+from contextlib import nullcontext
 from dataclasses import fields
 from pathlib import Path
 from threading import Event, Thread
@@ -114,7 +116,12 @@ def run(settings: Settings, env_file: Path, store: StateStore) -> None:
             exclusive_lock(settings.database.with_suffix(".service.lock")),
             BrowserManager(settings) as browser,
         ):
-            with Server(settings.socket, command):
+            control = (
+                Server(settings.socket, command)
+                if sys.platform.startswith("linux")
+                else nullcontext()
+            )
+            with control:
                 configure(settings)
                 store.startup(time())
                 store.recover_checkout(time())

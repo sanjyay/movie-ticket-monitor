@@ -32,3 +32,4 @@ urllib3==2.8.0
     # via
     #   -c requirements.txt
     #   types-requests
+colorama==0.4.6; sys_platform == "win32"

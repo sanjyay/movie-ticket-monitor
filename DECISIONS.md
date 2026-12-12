@@ -48,3 +48,16 @@
   can be booked. The monitor checks up to four candidates per lookup cycle.
   SQLite schema v4 expires pending District ticket alerts from earlier
   releases so they need fresh confirmation before delivery.
+
+## Portable runtime and notification destination
+
+- Windows uses OS file locking and folder ACLs. The foreground service can be
+  stopped with Ctrl+C and inspected through the SQLite-backed CLI. Linux retains
+  the owner-verified Unix control socket and native deployment tools.
+- The Docker image uses an unprivileged Linux user, sandboxed Chromium with
+  Playwright's seccomp profile, a named state volume, and no published ports.
+  Compose forces headless and read-only operation.
+- ntfy remains the default. Telegram is a selectable alternative with a fixed
+  Bot API endpoint and the same durable retry queue. Selecting one destination
+  keeps delivery and retry state consistent with existing databases. Pending
+  events follow the destination configured when they are sent.

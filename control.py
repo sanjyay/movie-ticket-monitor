@@ -4,6 +4,7 @@ import os
 import socket
 import socketserver
 import struct
+import sys
 from collections.abc import Callable
 from pathlib import Path
 from threading import Thread
@@ -58,7 +59,9 @@ class Handler(socketserver.StreamRequestHandler):
             return  # Client disconnected before reading the response.
 
 
-class Server(socketserver.UnixStreamServer):
+class Server(socketserver.TCPServer):
+    address_family = getattr(socket, "AF_UNIX", socket.AF_INET)
+
     def __init__(
         self, path: Path, callback: Callable[[str, str | None], dict[str, object]]
     ):
@@ -74,7 +77,8 @@ class Server(socketserver.UnixStreamServer):
                     path.unlink()
                 else:
                     raise OSError("control socket already active")
-        super().__init__(str(path), Handler)
+        # AF_UNIX takes a filesystem path instead of a TCP address tuple.
+        super().__init__(str(path), Handler)  # type: ignore[arg-type]
         path.chmod(0o600)
         self.thread = Thread(
             target=self.serve_forever, kwargs={"poll_interval": 0.1}, daemon=True
@@ -115,6 +119,9 @@ def main() -> int:
         "provider", nargs="?", choices=["reference", "bookmyshow", "district"]
     )
     args = parser.parse_args()
+    if not sys.platform.startswith("linux"):
+        print("Live controls require Linux. Use main.py --status or Ctrl+C.")
+        return 2
     try:
         reply = request(
             load_settings(args.env_file).socket, args.command, args.provider

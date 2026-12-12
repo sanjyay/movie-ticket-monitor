@@ -1,5 +1,7 @@
+import sys
 from dataclasses import replace
 
+import pytest
 import requests
 from conftest import Response
 
@@ -50,6 +52,7 @@ def test_missing_audio_utilities_do_not_fail(settings, monkeypatch):
     assert not alarm.thread.is_alive()
 
 
+@pytest.mark.skipif(sys.platform != "linux", reason="Linux audio utility and /proc")
 def test_cancellation_reaps_owned_audio_process(settings, monkeypatch, tmp_path):
     from time import monotonic, sleep
 
@@ -73,3 +76,41 @@ def test_cancellation_reaps_owned_audio_process(settings, monkeypatch, tmp_path)
         alarm.acknowledge()
     assert not alarm.thread.is_alive()
     assert not (Path(f"/proc/{pid}")).exists()
+
+
+@pytest.mark.parametrize(
+    "status, body, outcome, retry_at",
+    [
+        (200, {"ok": True}, "delivered", 100),
+        (200, {"ok": False}, "failed", 100),
+        (429, {"parameters": {"retry_after": 45}}, "pending", 145),
+        (403, {}, "failed", 100),
+    ],
+)
+def test_telegram_delivery(settings, monkeypatch, status, body, outcome, retry_at):
+    secret = "123456789:fake-token"
+    monkeypatch.setenv("NOTIFICATION_CHANNEL", "telegram")
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", secret)
+    monkeypatch.setenv("TELEGRAM_CHAT_ID", "987654321")
+    from config import load_settings
+
+    settings = load_settings(settings.database.parent / ".env")
+
+    class TelegramResponse(Response):
+        def json(self):
+            return body
+
+    def post(self, url, **kwargs):
+        assert url == f"https://api.telegram.org/bot{secret}/sendMessage"
+        assert kwargs["allow_redirects"] is False
+        assert kwargs["json"]["chat_id"] == 987654321
+        assert kwargs["json"]["text"] == "Test\n\nMessage"
+        return TelegramResponse(status)
+
+    monkeypatch.setattr(requests.Session, "post", post)
+    result = publish(settings, NotificationEvent(1, "Test", "Message", 0), 100)
+    assert (result.status, result.result, result.retry_at) == (
+        status,
+        outcome,
+        retry_at,
+    )

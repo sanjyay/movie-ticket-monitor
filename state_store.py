@@ -125,7 +125,9 @@ class Observation:
 def private_dir(path: Path) -> None:
     path.mkdir(mode=0o700, exist_ok=True, parents=True)
     stat = path.stat()
-    if path.is_symlink() or stat.st_uid != os.getuid() or stat.st_mode & 0o077:
+    if path.is_symlink() or (
+        os.name != "nt" and (stat.st_uid != os.getuid() or stat.st_mode & 0o077)
+    ):
         raise PermissionError(
             "runtime directory must be owned by the service user and mode 0700"
         )
@@ -139,9 +141,11 @@ class StateStore:
         private_dir(self.path.parent)
         if self.path.is_symlink():
             raise PermissionError("state file cannot be a symlink")
-        fd = os.open(self.path, os.O_CREAT | os.O_NOFOLLOW | os.O_RDWR, 0o600)
+        fd = os.open(
+            self.path, os.O_CREAT | getattr(os, "O_NOFOLLOW", 0) | os.O_RDWR, 0o600
+        )
         os.close(fd)
-        if self.path.stat().st_mode & 0o077:
+        if os.name != "nt" and self.path.stat().st_mode & 0o077:
             raise PermissionError("state file must be private")
         with self.connect() as db:
             if db.execute("PRAGMA journal_mode").fetchone()[0] != "wal":

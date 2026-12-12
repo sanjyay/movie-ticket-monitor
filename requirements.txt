@@ -16,3 +16,4 @@ requests==2.34.2
     # via -r requirements.in
 urllib3==2.8.0
     # via requests
+tzdata==2026.6; sys_platform == "win32"

@@ -35,6 +35,7 @@ def test_health_distinguishes_paused_rate_limited_and_stale(settings):
     assert exit_code(evaluate(store.snapshot(), settings, 500)) == 2
 
 
+@pytest.mark.skipif(sys.platform != "linux", reason="Linux service tooling")
 def test_unix_socket_permissions_and_validation(settings):
     with Server(settings.socket, lambda command, provider: {"ok": command == "status"}):
         assert settings.socket.stat().st_mode & 0o777 == 0o600
@@ -51,6 +52,7 @@ def test_unix_socket_permissions_and_validation(settings):
     assert not settings.socket.exists()
 
 
+@pytest.mark.skipif(sys.platform != "linux", reason="Linux service tooling")
 def test_service_process_remains_responsive_while_paused(browser_settings):
     settings = browser_settings
     store = StateStore.open(settings.database)
@@ -95,6 +97,7 @@ def test_service_process_remains_responsive_while_paused(browser_settings):
     assert store.snapshot()["state"] == MonitorState.STOPPED
 
 
+@pytest.mark.skipif(sys.platform != "linux", reason="Linux service tooling")
 def test_backup_restore_and_safety_latch(settings, tmp_path: Path):
     import sqlite3
 
@@ -145,3 +148,25 @@ def test_cli_dry_run_ranks_seats_and_respects_persisted_delay(browser_settings):
     store = StateStore.open(settings.database)
     assert store.snapshot()["notifications"] == {}
     assert store.checkout_state() is None
+
+
+def test_runtime_lock_is_exclusive_across_processes(tmp_path):
+    from browser_manager import exclusive_lock
+
+    path = tmp_path / "runtime.lock"
+    probe = """
+import sys
+from pathlib import Path
+from browser_manager import exclusive_lock
+from exceptions import ProfileBusy
+
+try:
+    with exclusive_lock(Path(sys.argv[1])):
+        pass
+except ProfileBusy:
+    raise SystemExit(10)
+"""
+    command = [sys.executable, "-c", probe, str(path)]
+    with exclusive_lock(path):
+        assert subprocess.run(command, timeout=10, check=False).returncode == 10
+    assert subprocess.run(command, timeout=10, check=False).returncode == 0

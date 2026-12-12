@@ -36,3 +36,17 @@ def test_environment_overrides_file_and_midnight(settings, tmp_path, monkeypatch
     assert loaded.preferences.start.hour == 22
     assert loaded.preferences.end.hour == 2
     assert loaded.preferences.count == 4
+
+
+def test_telegram_requires_chat_and_does_not_require_ntfy(settings, monkeypatch):
+    monkeypatch.setenv("NOTIFICATION_CHANNEL", "telegram")
+    monkeypatch.delenv("NTFY_TOPIC_URL")
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "123:fixture-token")
+    env_file = settings.database.parent / ".env"
+    monkeypatch.setenv("TELEGRAM_CHAT_ID", "https://example.invalid")
+    with pytest.raises(ConfigError, match="TELEGRAM_CHAT_ID"):
+        load_settings(env_file)
+    monkeypatch.setenv("TELEGRAM_CHAT_ID", "-123456")
+    telegram = load_settings(env_file)
+    assert telegram.telegram_chat_id == "-123456"
+    assert "fixture-token" not in repr(telegram)

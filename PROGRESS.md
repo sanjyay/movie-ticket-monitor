@@ -255,3 +255,25 @@ BookMyShow's Chennai movie and showtime links are documented in
 returned HTTP 403, and its public integration help did not provide a showtime
 API. A supported route for background checks is still needed before enabling
 BookMyShow notifications.
+
+## Repository onboarding and portability
+
+- Rewrote `README.md` around a credential-free demo, native Linux and Windows,
+  Docker Compose, and first phone alerts. Added the existing specification and
+  updated agent handoff to version control.
+- Updated `browser_manager.py`, `state_store.py`, `config.py`, `service.py`,
+  and CLI entry points for native Windows. Linux live controls remain Linux-only.
+- Added Telegram Bot API support in `notifier.py`, a private chat ID helper
+  in `scripts/`, and updated `.env.example`. One destination is selected per
+  instance and ntfy remains the default.
+- Added a sandboxed headless Docker setup and GitHub Actions jobs for native
+  Linux, native Windows, and Docker. The image uses a named volume and no
+  published ports.
+- Linux Python 3.12 validation passed all 76 tests, including the headless and
+  Xvfb browser fixtures. The standalone demo returned the example listing and
+  ranked seats. Ruff lint, Ruff format, mypy, and Docker Compose config checks
+  passed. No privileged changes or production deployment were performed.
+- Windows and the Docker image are covered by GitHub Actions. The development
+  account cannot access the local Docker daemon. Telegram delivery is verified
+  with mocks. Configure the chosen destination and use `main.py --test-alert`
+  to verify receipt on an actual phone.

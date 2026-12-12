@@ -27,7 +27,7 @@ def main() -> int:
     for sig in (signal.SIGINT, signal.SIGTERM):
         signal.signal(sig, stop)
     try:
-        if os.geteuid() == 0:
+        if os.name != "nt" and os.geteuid() == 0:
             raise ConfigError("run session initialization as an unprivileged user")
         os.umask(0o077)
         settings = replace(load_settings(args.env_file), headless=False)

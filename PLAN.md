@@ -69,3 +69,15 @@ open booking window and meets the seat count using the read-only seat map.
 Limit these checks per cycle and rotate through matching shows. For
 BookMyShow, record official showtime links and verify a supported automated
 source before enabling the adapter.
+
+## Repository onboarding and portability
+
+- Provide a credential-free fixture demo and beginner setup for Linux, Windows,
+  and Docker Compose.
+- Keep Linux live control and Ubuntu deployment in their existing paths. Use
+  Windows file locking and timezone data for native foreground runs.
+- Keep ntfy as the default. Add Telegram bot setup and delivery through the
+  existing queue, and test API acceptance and rate limits with mocks.
+- Validate Linux and Windows in GitHub Actions and run a Docker build and
+  fixture smoke test separately. Verify real phone delivery after configuring
+  the chosen destination.

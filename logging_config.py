@@ -21,5 +21,5 @@ def configure(settings: Settings) -> None:
     logging.basicConfig(
         level=settings.log_level, handlers=[console, handler], force=True
     )
-    # HTTP debug logging includes topic URLs. Application messages use status codes only.
+    # HTTP debug logging can include topic URLs and bot tokens. Application messages use status codes only.
     logging.getLogger("urllib3").setLevel(logging.CRITICAL)

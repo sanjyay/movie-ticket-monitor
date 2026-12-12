@@ -147,13 +147,13 @@ def test_real_browser_simulated_checkout(
     from checkout import assist
 
     display = os.getenv("DISPLAY")
-    if not display:
+    if os.name != "nt" and not display:
         pytest.skip("run under xvfb-run for headed checkout tests")
     settings = replace(
         browser_settings,
         headless=False,
         checkout=True,
-        display=display,
+        display=display or browser_settings.display,
         remote_url="https://private.example.invalid/",
         timeout=2,
     )

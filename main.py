@@ -53,7 +53,7 @@ def main() -> int:
         if args.check_config:
             print("Configuration valid")
             return 0
-        if os.geteuid() == 0:
+        if os.name != "nt" and os.geteuid() == 0:
             raise ConfigError("run the monitor as an unprivileged user")
         os.umask(0o077)
         if args.test_alert:
