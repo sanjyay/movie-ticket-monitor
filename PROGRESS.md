@@ -281,3 +281,8 @@ BookMyShow notifications.
   config check and container demo. A Linux browser fixture hit its one-second
   timeout and the matrix canceled Windows. The browser fixture timeout is now
   five seconds and the matrix runs both platforms independently.
+- GitHub Actions passed on implementation commit `b1c29ab`. Ubuntu passed
+  all 76 tests and the standalone demo. Windows passed 72 tests and the demo,
+  with four Linux-only tests skipped. The Docker job built the image and passed
+  configuration validation and the fixture demo with Chromium sandboxed.
+  [GitHub Actions run](https://github.com/sanjyay/movie-ticket-monitor/actions/runs/48937756407).
